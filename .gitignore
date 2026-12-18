@@ -1,0 +1,13 @@
+# 
+AGENTS.md
+CHANGELOG.md
+intructions.md
+PROJECT.md
+TECHNOLOGIES.md
+
+# 
+.venv/
+__pycache__/
+*.pyc
+.env
+data/raw/
