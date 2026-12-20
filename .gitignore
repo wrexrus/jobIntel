@@ -14,3 +14,5 @@ data/raw/
 
 # Application logs
 logs/
+
+.pytest_cache/
