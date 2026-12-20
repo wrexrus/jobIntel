@@ -11,3 +11,6 @@ __pycache__/
 *.pyc
 .env
 data/raw/
+
+# Application logs
+logs/

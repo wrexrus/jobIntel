@@ -1,4 +1,5 @@
 import json
+import logging
 import time
 from datetime import datetime, timezone
 from email.utils import parsedate_to_datetime
@@ -18,6 +19,37 @@ RETRYABLE_STATUS_CODES = {429, 500, 502, 503, 504}
 
 BASE_DIR = Path(__file__).resolve().parent.parent
 RAW_DATA_DIR = BASE_DIR / "data" / "raw" / "arbeitnow"
+LOG_DIR = BASE_DIR / "logs"
+LOG_FILE = LOG_DIR / "extraction.log"
+
+logger = logging.getLogger(__name__)
+
+
+def setup_logging() -> None:
+    LOG_DIR.mkdir(parents=True, exist_ok=True)
+
+    formatter = logging.Formatter(
+        fmt="%(asctime)s UTC | %(levelname)s | %(message)s",
+        datefmt="%Y-%m-%d %H:%M:%S",
+    )
+
+    formatter.converter = time.gmtime
+
+    console_handler = logging.StreamHandler()
+
+    file_handler = logging.FileHandler(
+        LOG_FILE,
+        mode="a",
+        encoding="utf-8",
+    )
+
+    console_handler.setFormatter(formatter)
+    file_handler.setFormatter(formatter)
+
+    logging.basicConfig(
+        level=logging.INFO,
+        handlers=[console_handler, file_handler],
+    )
 
 
 def get_retry_delay(
@@ -94,9 +126,12 @@ def fetch_jobs(url: str) -> dict:
 
         delay = get_retry_delay(attempt, retry_after)
 
-        print(
-            f"{reason}. Retrying in {delay:.1f} seconds "
-            f"({attempt + 1}/{MAX_RETRIES})..."
+        logger.warning(
+            "%s. Retrying in %.1f seconds (%d/%d)",
+            reason,
+            delay,
+            attempt + 1,
+            MAX_RETRIES,
         )
 
         time.sleep(delay)
@@ -130,7 +165,13 @@ def save_raw_data(
 
 
 def extract_jobs() -> None:
+    start_time = time.perf_counter()
+
     run_directory = create_run_directory()
+
+    logger.info("Extraction started")
+    logger.info("Run ID: %s", run_directory.name)
+    logger.info("Maximum pages: %d", MAX_PAGES)
 
     next_url = API_URL
     page_number = 1
@@ -145,7 +186,7 @@ def extract_jobs() -> None:
 
         visited_urls.add(next_url)
 
-        print(f"Fetching page {page_number}...")
+        logger.info("Fetching page %d", page_number)
 
         result = fetch_jobs(next_url)
 
@@ -162,21 +203,39 @@ def extract_jobs() -> None:
 
         total_jobs += len(jobs)
 
-        print(f"Saved {len(jobs)} jobs to {saved_file.name}")
+        logger.info(
+            "Saved %d jobs to %s",
+            len(jobs),
+            saved_file.name,
+        )
 
         next_url = result["links"]["next"]
 
         page_number += 1
 
     if next_url is not None:
-        print(f"Page limit of {MAX_PAGES} reached. More pages available.")
+        logger.info(
+            "Page limit of %d reached. More pages available.",
+            MAX_PAGES,
+        )
     else:
-        print("All available pages fetched.")
+        logger.info("All available pages fetched.")
 
-    print(f"Total pages fetched: {page_number - 1}")
-    print(f"Total job records fetched: {total_jobs}")
-    print(f"Raw data saved to: {run_directory}")
+    duration = time.perf_counter() - start_time
+
+    logger.info("Extraction completed")
+    logger.info("Total pages fetched: %d", page_number - 1)
+    logger.info("Total job records fetched: %d", total_jobs)
+    logger.info("Raw data saved to: %s", run_directory)
+    logger.info("Extraction duration: %.2f seconds", duration)
 
 
 if __name__ == "__main__":
-    extract_jobs()
+    setup_logging()
+
+    try:
+        extract_jobs()
+
+    except Exception:
+        logger.exception("Extraction failed.")
+        raise SystemExit(1)
