@@ -125,6 +125,24 @@ BEGIN
 END $$;
 SELECT 'Parent delete restrictions passed' AS result;
 \endif
+SET LOCAL ROLE jobintel_user;
+DO $$
+BEGIN
+    UPDATE ingestion.extraction_runs
+       SET load_status='completed', loaded_records=1, duplicate_records=0,
+           rejected_records=0, conflict_records=0, source_checksum=repeat('a',64)
+     WHERE run_id=-901;
+    BEGIN
+        UPDATE ingestion.extraction_runs SET duplicate_records=1 WHERE run_id=-901;
+        RAISE EXCEPTION 'Inconsistent load counts accepted';
+    EXCEPTION WHEN check_violation THEN NULL;
+    END;
+    BEGIN
+        UPDATE ingestion.extraction_runs SET source_checksum='invalid' WHERE run_id=-901;
+        RAISE EXCEPTION 'Invalid checksum accepted';
+    EXCEPTION WHEN check_violation THEN NULL;
+    END;
+END $$;
 ROLLBACK;
 SELECT (SELECT count(*) FROM ingestion.jobs) AS jobs,
        (SELECT count(*) FROM ingestion.extraction_runs) AS runs,

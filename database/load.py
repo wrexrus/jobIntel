@@ -1,6 +1,7 @@
 """Prepare offline by default. Use --trial or --commit for pending snapshots."""
 
 import argparse
+import hashlib
 import json
 import logging
 from dataclasses import dataclass
@@ -97,31 +98,23 @@ def prepare_jobs(directory: Path) -> PreparedRun:
     return run
 
 
-def register_run(cursor: psycopg.Cursor, run: PreparedRun, directory: Path) -> int | None:
+def checksum(directory: Path) -> str:
+    """Hash ordered page names and fixed-size content digests."""
+    digest = hashlib.sha256()
+    for path in sorted(directory.glob("page-*.json")):
+        digest.update(path.name.encode() + bytes(1))
+        digest.update(hashlib.sha256(path.read_bytes()).digest())
+    return digest.hexdigest()
+
+
+def stop_reason(directory: Path) -> str:
     files = sorted(directory.glob("page-*.json"))
-    if not run.jobs or not files:
-        raise ValueError(f"No valid records in {directory.name}")
     last_page = json.loads(files[-1].read_text(encoding="utf-8"))
     if last_page["links"]["next"] is None:
-        reason = "end_of_pages"
-    elif len(files) == 5:
-        reason = "page_limit"
-    else:
-        raise ValueError(f"Unfinished snapshot: {directory.name}")
-    cursor.execute(
-        """
-        INSERT INTO ingestion.extraction_runs
-            (source, source_run_id, started_at, status, stop_reason,
-             total_pages, total_records, raw_directory)
-        VALUES ('arbeitnow', %s, %s, 'completed', %s, %s, %s, %s)
-        ON CONFLICT (source, source_run_id) DO NOTHING
-        RETURNING run_id
-        """,
-        (directory.name, run.observed_at, reason, len(files),
-         run.total_records, directory.relative_to(RAW_DIR.parents[2]).as_posix()),
-    )
-    row = cursor.fetchone()
-    return row[0] if row else None
+        return "end_of_pages"
+    if len(files) == 5:
+        return "page_limit"
+    raise ValueError(f"Unfinished snapshot: {directory.name}")
 
 
 def save_job(cursor: psycopg.Cursor, job: PreparedJob, observed_at: datetime) -> int:
@@ -195,60 +188,158 @@ def save_batch(cursor: psycopg.Cursor, batch: tuple[PreparedJob, ...],
     return len(batch), sum(job.has_conflict for job in batch)
 
 
-def load_pending(cursor: psycopg.Cursor) -> tuple[int, int]:
-    """Stage pending runs together. The caller controls commit or rollback."""
-    cursor.execute("SELECT current_database(), current_user")
-    if cursor.fetchone() != ("jobintel", "jobintel_user"):
-        raise RuntimeError("Expected jobintel_user connected to jobintel")
-    cursor.execute("SELECT source_run_id FROM ingestion.extraction_runs WHERE source='arbeitnow'")
-    registered = {row[0] for row in cursor}
-    loaded = observations = 0
+def reconcile(cursor: psycopg.Cursor, run_id: int, run: PreparedRun,
+              saved: int, flagged: int) -> None:
+    cursor.execute(
+        """
+        SELECT j.source_job_id, o.raw_data, o.page_number, o.record_position,
+               o.has_conflict, o.observed_at, j.source
+        FROM ingestion.job_observations o JOIN ingestion.jobs j USING (job_id)
+        WHERE o.run_id = %s
+        """, (run_id,),
+    )
+    seen = set()
+    conflicts = 0
+    for slug, *values in cursor:
+        job = run.jobs.get(slug)
+        if not job or slug in seen or values != [
+            job.raw_data, job.page_number, job.record_position,
+            job.has_conflict, run.observed_at, "arbeitnow",
+        ]:
+            raise ValueError(f"Observation mismatch for run {run_id}")
+        seen.add(slug)
+        conflicts += job.has_conflict
+    if (len(seen), conflicts) != (saved, flagged):
+        raise ValueError(f"Count mismatch for run {run_id}")
+
+
+def process_run(cursor: psycopg.Cursor, directory: Path, *, backfill: bool = False) -> str:
+    """Lock one run, stage its work, and leave transaction control to the caller."""
+    name = directory.name
+    started = datetime.strptime(name, "%Y%m%dT%H%M%S%fZ").replace(tzinfo=timezone.utc)
+    digest = checksum(directory)
+    if not backfill:
+        cursor.execute(
+            """
+            INSERT INTO ingestion.extraction_runs
+                (source, source_run_id, started_at, status, raw_directory)
+            SELECT 'arbeitnow', %s, %s, 'unknown', %s
+            WHERE NOT EXISTS (SELECT FROM ingestion.extraction_runs
+                              WHERE source='arbeitnow' AND source_run_id=%s)
+            ON CONFLICT (source, source_run_id) DO NOTHING
+            """, (name, started, f"data/raw/arbeitnow/{name}", name),
+        )
+    cursor.execute(
+        """
+        SELECT run_id, load_status, source_checksum, status, total_records, total_pages,
+               loaded_records, conflict_records
+        FROM ingestion.extraction_runs
+        WHERE source='arbeitnow' AND source_run_id=%s FOR UPDATE
+        """, (name,),
+    )
+    row = cursor.fetchone()
+    if not row:
+        return "unregistered"
+    run_id, state, previous, status, total, pages, loaded, conflicts = row
+    if previous is not None and digest != previous:
+        return "modified"
+    if state == "partial":
+        return "partial"
+    cursor.execute(
+        "SELECT count(*), count(*) FILTER (WHERE has_conflict) "
+        "FROM ingestion.job_observations WHERE run_id=%s", (run_id,),
+    )
+    counts = cursor.fetchone()
+    if state == "completed":
+        return "skipped" if counts == (loaded, conflicts) else "inconsistent"
+    if backfill:
+        if state != "pending" or status != "completed":
+            return "review"
+    elif counts[0] or status in ("running", "failed"):
+        return "review"
+
+    try:
+        # Roll back all writes for a failed run before recording its failure.
+        with cursor.connection.transaction():
+            run = prepare_jobs(directory)
+            reason = stop_reason(directory)
+            page_count = len(list(directory.glob("page-*.json")))
+            if not run.jobs:
+                raise ValueError("No valid jobs")
+            if backfill:
+                if (total, pages) != (run.total_records, page_count):
+                    raise ValueError("Historical run metadata mismatch")
+                saved = len(run.jobs)
+                flagged = sum(j.has_conflict for j in run.jobs.values())
+            else:
+                saved = flagged = 0
+                for batch in batched(run.jobs.values(), 100):
+                    n, flags = save_batch(cursor, batch, run_id, started, name)
+                    saved += n
+                    flagged += flags
+                if not saved:
+                    raise ValueError("All job inserts failed")
+                cursor.execute(
+                    """
+                    UPDATE ingestion.extraction_runs SET status='completed', stop_reason=%s,
+                        total_pages=%s, total_records=%s WHERE run_id=%s
+                    """, (reason, page_count, run.total_records, run_id),
+                )
+            reconcile(cursor, run_id, run, saved, flagged)
+            if checksum(directory) != digest:
+                raise ValueError("Snapshot changed during processing")
+            rejected = run.rejected + len(run.jobs) - saved
+            duplicates = run.total_records - run.rejected - len(run.jobs)
+            result = "partial" if rejected else "completed"
+            cursor.execute(
+                """
+                UPDATE ingestion.extraction_runs SET load_status=%s, source_checksum=%s,
+                    loaded_records=%s, duplicate_records=%s, rejected_records=%s,
+                    conflict_records=%s, loaded_at=CASE WHEN %s THEN NULL ELSE clock_timestamp() END
+                WHERE run_id=%s
+                """, (result, digest, saved, duplicates, rejected, flagged, backfill, run_id),
+            )
+    except (ValueError, KeyError, OSError, psycopg.Error) as error:
+        if backfill or cursor.connection.closed:
+            raise
+        logger.error("Run %s failed: %s", name, type(error).__name__)
+        cursor.execute(
+            "UPDATE ingestion.extraction_runs SET load_status='failed', source_checksum=%s "
+            "WHERE run_id=%s", (digest, run_id),
+        )
+        return "failed"
+    logger.info("%s loaded=%d duplicates=%d rejected=%d conflicts=%d",
+                name, saved, duplicates, rejected, flagged)
+    return result
+
+
+def load_runs(*, commit: bool = False, backfill: bool = False) -> int:
+    from database.connection import get_connection
+
     directories = sorted(path for path in RAW_DIR.iterdir() if path.is_dir())
     if not directories:
         raise ValueError("No snapshots found")
-    for directory in directories:
-        if directory.name in registered:
-            logger.info("Skipping registered run %s", directory.name)
-            continue
-        run = prepare_jobs(directory)
-        run_id = register_run(cursor, run, directory)
-        if run_id is None:  # Another loader registered this run first.
-            logger.info("Skipping registered run %s", directory.name)
-            continue
-        saved = flagged = 0
-        for batch in batched(run.jobs.values(), 100):
-            count, conflicts = save_batch(cursor, batch, run_id, run.observed_at, directory.name)
-            saved += count
-            flagged += conflicts
-
-        cursor.execute(
-            """
-            SELECT count(DISTINCT o.job_id), count(*),
-                   count(*) FILTER (WHERE o.has_conflict),
-                   count(*) FILTER (WHERE j.source_job_id IS DISTINCT FROM o.raw_data->>'slug')
-            FROM ingestion.job_observations o
-            JOIN ingestion.jobs j USING (job_id)
-            WHERE o.run_id = %s
-            """, (run_id,),
-        )
-        if not saved or cursor.fetchone() != (saved, saved, flagged, 0):
-            raise RuntimeError("Run reconciliation failed")
-        logger.info("run=%s raw=%d observations=%d conflicts=%d rejected=%d",
-                    directory.name, run.total_records, saved, flagged,
-                    run.rejected + len(run.jobs) - saved)
-        loaded += 1
-        observations += saved
-    return loaded, observations
-
-
-def load_runs(*, commit: bool = False) -> None:
-    from database.connection import get_connection
-
+    issues = 0
     with get_connection() as connection:
-        with connection.transaction(force_rollback=not commit), connection.cursor() as cursor:
-            loaded, observations = load_pending(cursor)
-    logger.info("%s: runs=%d observations=%d", "Committed" if commit else "Trial rolled back",
-                loaded, observations)
+        connection.autocommit = True
+        if connection.execute("SELECT current_database(), current_user").fetchone() != (
+            "jobintel", "jobintel_user"
+        ):
+            raise RuntimeError("Expected jobintel_user connected to jobintel")
+        for directory in directories:
+            try:
+                with connection.transaction(force_rollback=not commit), connection.cursor() as cur:
+                    result = process_run(cur, directory, backfill=backfill)
+            except (OSError, ValueError, KeyError, psycopg.Error) as error:
+                if connection.closed:
+                    raise
+                logger.error("%s: %s", directory.name, error)
+                issues += 1
+                continue
+            logger.info("%s: %s", directory.name, result)
+            issues += result not in ("completed", "skipped", "unregistered")
+    logger.info("%s: %d runs need attention", "Finished" if commit else "Trial rolled back", issues)
+    return int(bool(issues))
 
 
 def main() -> int:
@@ -256,14 +347,16 @@ def main() -> int:
     modes = parser.add_mutually_exclusive_group()
     modes.add_argument("--trial", action="store_true", help="Load pending runs and roll back")
     modes.add_argument("--commit", action="store_true", help="Persist pending runs")
+    parser.add_argument("--backfill", action="store_true", help="Verify and annotate legacy runs")
     args = parser.parse_args()
+    if args.backfill and not (args.trial or args.commit):
+        parser.error("--backfill requires --trial or --commit")
     if args.trial or args.commit:
         try:
-            load_runs(commit=args.commit)
+            return load_runs(commit=args.commit, backfill=args.backfill)
         except (OSError, ValueError, RuntimeError, psycopg.Error) as error:
             logger.error("Load stopped: %s", error)
             return 1
-        return 0
 
     directories = sorted(path for path in RAW_DIR.iterdir() if path.is_dir())
     if not directories:
