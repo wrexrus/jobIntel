@@ -13,14 +13,25 @@ def stages(monkeypatch):
     monkeypatch.setattr(pipeline, "setup_logging", stages.setup_logging)
     monkeypatch.setattr(pipeline, "extract_jobs", stages.extract_jobs)
     monkeypatch.setattr(pipeline, "load_runs", stages.load_runs)
+    monkeypatch.setattr(pipeline, "run_processing", stages.run_processing)
     return stages
 
 
-@pytest.mark.parametrize("status", [0, 1], ids=["success", "runs-need-attention"])
-def test_pipeline_returns_loader_status(stages, status):
-    stages.load_runs.return_value = status
+def test_success_processes_after_ingestion(stages):
+    stages.load_runs.return_value = 0
 
-    assert pipeline.main() == status
+    assert pipeline.main() == 0
+    assert stages.mock_calls == [
+        call.setup_logging(), call.extract_jobs(), call.load_runs(commit=True),
+        call.run_processing(commit=True),
+    ]
+
+
+def test_ingestion_issues_skip_processing(stages, caplog):
+    stages.load_runs.return_value = 1
+
+    assert pipeline.main() == 1
+    assert "Ingestion needs attention. Processing skipped." in caplog.messages
     assert stages.mock_calls == [
         call.setup_logging(), call.extract_jobs(), call.load_runs(commit=True)
     ]
@@ -42,3 +53,15 @@ def test_loader_exception_does_not_repeat_extraction(stages, caplog):
         call.setup_logging(), call.extract_jobs(), call.load_runs(commit=True)
     ]
     assert "Loading stopped. Check pending snapshots before retrying." in caplog.messages
+
+
+def test_processing_failure_reports_retry_without_refetching(stages, caplog):
+    stages.load_runs.return_value = 0
+    stages.run_processing.side_effect = ValueError("Skill mismatch")
+
+    assert pipeline.main() == 1
+    assert stages.mock_calls == [
+        call.setup_logging(), call.extract_jobs(), call.load_runs(commit=True),
+        call.run_processing(commit=True),
+    ]
+    assert "python -m database.process --commit" in caplog.text

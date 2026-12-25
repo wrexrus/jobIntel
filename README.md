@@ -1,6 +1,8 @@
 # JobIntel
 
-JobIntel collects job postings from [Arbeitnow](https://www.arbeitnow.com/blog/job-board-api), saves the original pages as JSON and tracks how postings change in PostgreSQL. Phases 1 and 2 cover collection, storage and six SQL reports.
+JobIntel turns [Arbeitnow](https://www.arbeitnow.com/blog/job-board-api) listings into searchable PostgreSQL tables. One command saves the source pages, tracks changes to each posting, cleans the latest descriptions and links jobs to the skills they mention.
+
+**Phase 3 snapshot** — Six runs captured 8,862 observations of 4,323 distinct postings. The processor found 76 skills across 2,096 postings. Runs start manually.
 
 ## Quick start
 
@@ -18,7 +20,7 @@ py -3.12 -m venv .venv
 
 ## Run the pipeline
 
-On a configured machine, run this from the repository root in PowerShell.
+After [PostgreSQL setup](#first-time-postgresql-setup), run this from the repository root in PowerShell.
 
 ```powershell
 .\.venv\Scripts\python.exe pipeline.py
@@ -31,13 +33,16 @@ flowchart TD
     C --> D[Load pending runs into PostgreSQL]
     D --> E[Latest job details]
     D --> F[History by run]
-    E --> G[SQL reports]
-    F --> G
+    E --> G[Clean text and standardize fields]
+    G --> H[Group matching content and extract skills]
+    H --> I[Verify and commit processed tables]
+    E --> J[Run SQL reports separately]
+    F --> J
 ```
 
-[The pipeline](pipeline.py) starts manually. If extraction fails, loading stops. After a successful fetch, the [loader](database/load.py) checks all local run folders, including older pending runs. Each run commits separately. Exit code 1 means a stage failed or a run needs attention. Check `logs/extraction.log` before retrying.
+[The pipeline](pipeline.py) stops if extraction fails. The [ingestion loader](database/load.py) checks all local folders and commits each pending run separately. Only a clean ingestion result starts [processing](database/process.py). Processing verifies job values and skill links, then repeats the writes to check that zero rows change before committing. Check `logs/extraction.log` on failure.
 
-### Why three tables?
+### How history works
 
 Imagine the same job appears on Monday, Tuesday and Wednesday. On Wednesday the company changes the description. JobIntel keeps **one job and three observations**. You can read the latest description or compare it with Monday's version.
 
@@ -49,20 +54,50 @@ Imagine the same job appears on Monday, Tuesday and Wednesday. On Wednesday the 
 
 The first valid copy within a run wins. Differing copies set a conflict flag. A newer run can update the job. Loading an older run later preserves the newer description. Replaying an unchanged completed run skips it after checking its counts.
 
-### What the numbers mean
+### How processing works
 
-Across five sample runs, 7,500 downloaded records contained 100 within-run duplicates. The remaining **7,400 observations** represented **3,755 distinct postings**. These are historical counts from one source. A job missing from the next five pages may still be open.
+The processor reads the latest version of every job. The original JSON and historical observations remain available for replay.
+
+| Input | Processing rule | Result |
+| --- | --- | --- |
+| `<p>Py<strong>thon</strong></p>` | [Remove HTML](processing/descriptions.py) while keeping inline text together | `Python` |
+| `Sr. Data Engineer (m/f/d)` | [Normalize titles](processing/titles.py) and retain seniority | `Senior Data Engineer` |
+| `London, UK` | [Group known aliases](processing/locations.py) and keep unknown locations missing | `London` |
+| `2026-01-01 02:00 +05:30` | [Convert to UTC](processing/dates.py) before taking the date | `2025-12-31` |
+| `Postgres and PostgreSQL` | [Resolve skill aliases](processing/skills.py) and count each once per job | `PostgreSQL` |
+
+[Quality checks](processing/quality.py) flag missing fields and group matching content without deleting postings. Two listings with identical descriptions may represent separate openings. The six-run snapshot had 4,284 content groups.
+
+| Table | Purpose | Snapshot rows |
+| --- | --- | ---: |
+| `processed.jobs` | One cleaned record per source job, including missing fields and content group | 4,323 |
+| `processed.skills` | One name per recognized skill | 76 |
+| `processed.job_skills` | One link per job and skill pair | 7,563 |
+
+### Explore the results
+
+Run this query in pgAdmin on `jobintel` to count postings that mention each skill. A mention may be optional. The count includes all postings seen, including those that may have closed.
+
+```sql
+SELECT s.skill_name, COUNT(*) AS postings
+FROM processed.job_skills AS js
+JOIN processed.skills AS s USING (skill_id)
+GROUP BY s.skill_name
+ORDER BY postings DESC, s.skill_name
+LIMIT 10;
+```
 
 Open [analytics.sql](database/analytics.sql) in pgAdmin against `jobintel` to explore companies, locations, titles, remote work, first sightings and description changes. Rankings use the latest stored details for every posting ever seen. First seen means when JobIntel found it. HTML edits can count as description changes.
 
 ## First-time PostgreSQL setup
 
-Tested with PostgreSQL 18. Use a fresh local installation with `psql` on PATH. Skip this section if the project database and migration are already installed. Run each command once and stop if it fails.
+Tested with PostgreSQL 18. Use a fresh local installation with `psql` on PATH. For an existing Phase 2 database with migration 001 applied, run only the processed setup command if the processed schema is missing. It runs migration 002 in a rollback trial before applying it permanently. Run each command once and stop if it fails.
 
 ```powershell
 psql -X -h localhost -U postgres -d postgres -f database/setup.sql
 psql -X -h localhost -U postgres -d jobintel -f database/schema.sql
 psql -X -h localhost -U postgres -d jobintel -v ON_ERROR_STOP=1 -1 -f database/migrations/001_load_tracking.sql
+psql -X -h localhost -U postgres -d jobintel -f database/setup_processed.sql
 if (!(Test-Path .env)) { Copy-Item .env.example .env }
 ```
 
@@ -76,6 +111,10 @@ The setup script prompts for a new `jobintel_user` password. Set `DB_HOST`, `DB_
 | `-m database.load` | Validate local snapshots offline |
 | `-m database.load --trial` | Exercise pending loads and roll back row changes |
 | `-m database.load --commit` | Persist pending loads without fetching again |
+| `-m database.process` | Preview processing and roll back changes |
+| `-m database.process --commit` | Refresh processed tables from stored jobs without fetching |
+
+If processing fails, ingestion stays committed. Fix the cause and retry processing alone. Until it succeeds, the processed data may lag behind ingestion.
 
 Invalid rows are logged. A run with accepted and rejected rows is marked partial. Inspect partial runs and changed files manually. A failed load can retry an unchanged snapshot. Preserve the original files for comparison.
 
@@ -108,16 +147,20 @@ The [extractor](ingestion/extract.py) preserves the parsed response, including `
 
 ## Tests
 
-The quick start runs **74 offline cases** and skips eight PostgreSQL cases. The full Phase 2 run passed all 82 cases.
+The quick start runs **172 offline cases** and skips eight PostgreSQL cases. The full Phase 3 run passed all 180 cases.
 
 | Suite | Cases | Coverage |
 | --- | ---: | --- |
 | [Extraction](tests/test_extract.py) | 35 | Retries, pagination, JSON storage and logs |
 | [Preparation](tests/test_load.py) | 35 | Validation, duplicates, page gaps and checksums |
 | [PostgreSQL](tests/test_database.py) | 8 | Updates, history, rollback, replay and recovery |
-| [Pipeline](tests/test_pipeline.py) | 4 | Stage order, exit codes and failures |
+| [Descriptions](tests/test_descriptions.py) and [titles](tests/test_titles.py) | 32 | Encoded HTML, casing and seniority |
+| [Locations and dates](tests/test_locations_dates.py) | 23 | Aliases, missing places and UTC boundaries |
+| [Skills](tests/test_skills.py) and [quality](tests/test_quality.py) | 34 | Skill aliases, missing fields and duplicate groups |
+| [Processing loader](tests/test_process.py) | 8 | Mapping, transaction safeguards and skill IDs |
+| [Pipeline](tests/test_pipeline.py) | 5 | Stage order, exit codes and failures |
 
-The optional integration suite requires a separately provisioned, empty `jobintel_test` database on localhost port 5432 with the same migrated schema and equivalent table grants for `jobintel_test_user`. That role must lack CONNECT on `jobintel`. The project setup scripts target the main database only. Tests prompt privately for the test password and roll back each case.
+The optional integration suite requires a separately provisioned, empty `jobintel_test` database on localhost port 5432 with the same migrated ingestion schema and equivalent table grants for `jobintel_test_user`. That role must lack CONNECT on `jobintel`. The project setup scripts target the main database only. Tests prompt privately for the test password and roll back each case.
 
 ```powershell
 $env:JOBINTEL_INTEGRATION = '1'
@@ -128,5 +171,7 @@ try { .\.venv\Scripts\python.exe -m pytest -s -q } finally { Remove-Item Env:JOB
 
 - One source and a five-page cap give a sample of the market. A changed slug can make a repost look new.
 - Collection is manual. Interrupted downloads have no automatic resume. Raw files and logs accumulate locally.
-- **Phase 3** will focus on cleaning titles, locations and skills while preserving source values. For example, `Berlin` and `Berlin, Germany` may currently count separately.
-- Later phases cover scheduling, analytics models, a search API and dashboard, AI matching and cloud deployment.
+- Title, place and skill rules use a limited vocabulary. A job without recognized skills may still require specialist knowledge.
+- Processing reads the full dataset into memory each time. Ingestion skips unchanged completed runs.
+- **Phase 4** is planned for Docker, Docker Compose and scheduled runs with Airflow.
+- Later phases cover analytics models, a search API and dashboard, AI matching and cloud deployment.
