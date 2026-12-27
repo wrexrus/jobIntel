@@ -7,3 +7,8 @@ test-paths: ["tests"]
 macro-paths: ["macros"]
 seed-paths: ["seeds"]
 clean-targets: ["target", "dbt_packages"]
+
+models:
+  jobintel:
+    marts:
+      +post-hook: "{{ grant_api_read() }}"

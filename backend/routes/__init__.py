@@ -1,0 +1,1 @@
+"""JobIntel API routes."""

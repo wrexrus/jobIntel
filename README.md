@@ -2,9 +2,9 @@
 
 JobIntel turns [Arbeitnow](https://www.arbeitnow.com/blog/job-board-api) listings into searchable PostgreSQL tables. One command saves the source pages, tracks changes to each posting, cleans the latest descriptions and links jobs to the skills they mention.
 
-**Phase 4 · Daily collection at 9 AM IST** — Apache Airflow schedules extraction, loading, processing and verification. A fresh installation starts paused. You can also run the pipeline manually.
+**Phase 5 · Daily analytics at 9 AM IST** — Airflow schedules collection, processing, verification and a dbt build. A fresh installation starts paused.
 
-On December 27, 2026, nine snapshots contained 13,280 observations of 4,781 postings. The processor recognized 76 skills across 2,300 postings. These counts describe the collected sample, including older postings.
+The December 27, 2026 snapshot covers **4,836 postings** from 1,563 companies across ten collections. JobIntel stored 14,626 observations. Counting one representative per matching content group gives 4,735 postings. Both figures cover all collected listings, including older ones.
 
 ## Quick start
 
@@ -22,7 +22,7 @@ py -3.12 -m venv .venv
 
 ## How automation works
 
-The [JobIntel DAG](airflow/dags/jobintel.py) defines four tasks. Airflow runs each task only after its predecessor succeeds.
+The [JobIntel DAG](airflow/dags/jobintel.py) defines five tasks. Airflow runs each task only after its predecessor succeeds.
 
 ```mermaid
 flowchart LR
@@ -30,6 +30,7 @@ flowchart LR
     B --> C[load_jobs]
     C --> D[process_jobs]
     D --> E[verify_data]
+    E --> F[dbt_build]
 ```
 
 | Task | Result |
@@ -38,10 +39,31 @@ flowchart LR
 | `load_jobs` | Load pending snapshots, preserve prior observations and skip completed runs. |
 | `process_jobs` | Clean current postings, extract skills and commit verified results. |
 | [`verify_data`](database/verify_processed.py) | Read the committed data in a fresh transaction and compare it with expected job fields and skill links. |
+| `dbt_build` | Build 12 PostgreSQL views and run 70 data tests using one dbt thread. |
 
-Each task gets up to three retries five minutes apart and a 15-minute timeout per attempt. Only one DAG run can be active. Catchup is disabled, although enabling the DAG can start the most recent eligible time slot immediately.
+Only one DAG run can be active. Catchup is disabled, although enabling the DAG can start the most recent eligible time slot immediately. Tasks have a 15-minute timeout and up to three retries five minutes apart. The dbt command has a 14-minute limit. Recognized connection outages and timeouts can retry. Failed quality checks, SQL errors and unknown dbt failures stop immediately. Earlier commits and rebuilt views can remain visible after a failure.
 
-**Recovery in practice.** During the first manual DAG run, a Windows PostgreSQL process crashed while loading. The database recovered and Airflow retried only `load_jobs` using the saved pages. All four tasks finished. The subsequent scheduled run succeeded on its first attempt and added 1,488 observations without changing the processed rows. The database crash cause remains unresolved.
+**Verified on December 27, 2026.** All five tasks passed on their first attempt in a manual Airflow run. A separate simulated connection failure exercised the scheduler's retry path and released the downstream task on attempt two. The earlier scheduled run used four tasks.
+
+## How to read the analytics
+
+| Layer | What it answers |
+| --- | --- |
+| [3 staging views](dbt/models/staging/staging.yml) | Which jobs, skills and links are available from the processed tables? |
+| [3 intermediate views](dbt/models/intermediate/intermediate.yml) | Which skills occur in each job, how many are recognized and which pairs appear together? |
+| [6 reporting marts](dbt/models/marts/marts.yml) | What are the overall counts, skill demand, skill combinations, postings by employer and location, and daily posting trends? |
+
+After a successful build, run this query in pgAdmin on `jobintel` with the `jobintel_dbt` role to compare both ways of counting.
+
+```sql
+SELECT skill_name, total_jobs, demand_pct,
+       deduplicated_jobs, deduplicated_demand_pct
+FROM analytics.mart_skill_demand
+ORDER BY total_jobs DESC, skill_name
+LIMIT 10;
+```
+
+A job mentioning Python and SQL adds one to each skill and one to the pair. Its contribution to the posting count is still one. Jobs with no recognized skills stay in the denominator. The deduplicated percentage uses only group representatives in both numerator and denominator. Identical content can describe separate openings, so both measures are available.
 
 ## Run manually
 
@@ -75,7 +97,7 @@ docker compose run --rm pipeline python -m pip check
 docker compose run --rm pipeline
 ```
 
-The last command fetches live data and commits changes. Avoid starting it during an Airflow run. SQL reports run separately.
+The last command fetches live data and commits changes. Avoid starting it during an Airflow run. The standalone pipeline stops after processing. Run dbt separately to rebuild and test analytics.
 
 ### How history works
 
@@ -101,13 +123,13 @@ The processor reads the latest version of every job. The original JSON and histo
 | `2026-01-01 02:00 +05:30` | [Convert to UTC](processing/dates.py) before taking the date | `2025-12-31` |
 | `Postgres and PostgreSQL` | [Resolve skill aliases](processing/skills.py) and count each once per job | `PostgreSQL` |
 
-[Quality checks](processing/quality.py) flag missing fields and group matching content without deleting postings. Two listings with identical descriptions may represent separate openings. The nine-run snapshot had 4,698 content groups.
+[Quality checks](processing/quality.py) flag missing fields and group matching content without deleting postings. Two listings with identical descriptions may represent separate openings. The ten-run snapshot had 4,735 content groups.
 
 | Table | Purpose | Snapshot rows |
 | --- | --- | ---: |
-| `processed.jobs` | One cleaned record per source job, including missing fields and content group | 4,781 |
+| `processed.jobs` | One cleaned record per source job, including missing fields and content group | 4,836 |
 | `processed.skills` | One name per recognized skill | 76 |
-| `processed.job_skills` | One link per job and skill pair | 8,271 |
+| `processed.job_skills` | One link per job and skill pair | 8,345 |
 
 ### Explore the results
 
@@ -138,9 +160,27 @@ if (!(Test-Path .env)) { Copy-Item .env.example .env }
 
 The setup script prompts for a new `jobintel_user` password. Set `DB_HOST`, `DB_PORT`, `DB_NAME` (`jobintel`), `DB_USER` (`jobintel_user`) and `DB_PASSWORD` in your local `.env`. Keep passwords out of Git. Verify with `.\.venv\Scripts\python.exe -m database.connection`.
 
+## Set up dbt
+
+After PostgreSQL setup, start Docker Desktop in Linux container mode. Run the first command once on a database without the dbt role or analytics schema. It tests permissions in a rollback trial, then creates both. Stop on any error. The [login helper](database/configure_dbt.py) verifies the new password and writes a private `.dbt.env` file. Keep it out of Git.
+
+```powershell
+psql -X -h localhost -U postgres -d jobintel -f database/setup_dbt.sql
+.\.venv\Scripts\python.exe database/configure_dbt.py
+docker compose -p jobintel-dbt build dbt
+docker compose -p jobintel-dbt run --rm --no-deps dbt debug
+```
+
+After loading data, use these commands outside an active Airflow run. The build creates or replaces analytics views. For checks alone on existing views, replace `build` with `test`.
+
+```powershell
+docker compose -p jobintel-dbt run --rm --no-deps dbt build --threads 1
+docker compose -p jobintel-dbt run --rm --no-deps dbt docs generate --threads 1
+```
+
 ## Start Airflow locally
 
-After PostgreSQL setup, start Docker Desktop in Linux container mode. The [Airflow overlay](compose.airflow.yaml) uses Airflow 3.4.1 with LocalExecutor. The scheduler runs Python modules from the mounted project folders. JobIntel uses PostgreSQL on Windows via `host.docker.internal`. Airflow stores schedules and task history in a separate PostgreSQL 16 container named `airflow-db`.
+The [Airflow overlay](compose.airflow.yaml) uses Airflow 3.4.1 with LocalExecutor. The [scheduler image](Dockerfile.airflow) runs project modules and keeps dbt in a separate Python environment. It requires the local `.dbt.env` file. JobIntel uses PostgreSQL on Windows via `host.docker.internal`. Airflow stores schedules and task history in a separate PostgreSQL 16 container named `airflow-db`.
 
 Run these commands from the repository root in PowerShell. The [configuration helper](airflow/init_env.py) keeps existing keys. Keep `.airflow.env` private and retain it with the metadata volume.
 
@@ -149,6 +189,7 @@ Run these commands from the repository root in PowerShell. The [configuration he
 $af = @('--env-file', '.airflow.env', '-f', 'compose.yaml', '-f', 'compose.airflow.yaml')
 docker compose @af config --quiet
 docker compose @af pull airflow-db airflow-api
+docker compose @af build airflow-scheduler
 docker compose @af up -d airflow-db airflow-init airflow-api airflow-dag-processor airflow-scheduler
 docker compose @af ps -a
 ```
@@ -235,4 +276,6 @@ try { .\.venv\Scripts\python.exe -m pytest -s -q } finally { Remove-Item Env:JOB
 - Title, place and skill rules use a limited vocabulary. A job without recognized skills may still require specialist knowledge.
 - Processing reads the full dataset into memory each time. Ingestion skips unchanged completed runs.
 - Interrupted downloads remain in `.partial-` folders for inspection. Retries restart at page one. Raw data and logs accumulate locally.
-- **Next planned phase** — build tested analytics models with dbt. A job market dashboard, AI matching and cloud deployment follow later.
+- Views read current data at query time. Daily trends group observed posting dates. The pipeline does not verify whether vacancies remain open.
+- Windows PostgreSQL recovered from crashes during development. A single-thread dbt retry succeeded, but the cause remains unresolved.
+- **Next planned phase** — expose analytics through FastAPI and build a React dashboard.

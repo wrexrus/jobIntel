@@ -12,6 +12,7 @@ __pycache__/
 .env
 .airflow.env
 .dbt.env
+.api.env
 dbt/target/
 dbt/logs/
 dbt/dbt_packages/
