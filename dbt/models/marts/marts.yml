@@ -1,0 +1,101 @@
+version: 2
+
+models:
+  - name: mart_market_overview
+    description: One row covering the latest details of all collected postings, including jobs without recognized skills.
+    columns:
+      - name: total_jobs
+        description: All collected postings in this group.
+        data_tests: [not_null]
+      - name: deduplicated_jobs
+        description: Postings retained using one representative per content group across the dataset.
+        data_tests: [not_null]
+      - name: total_companies
+        description: Distinct employer names across all postings.
+        data_tests: [not_null]
+      - name: deduplicated_companies
+        description: Distinct employer names among representatives.
+        data_tests: [not_null]
+      - name: total_skills
+        description: Distinct recognized skills mentioned by any posting.
+        data_tests: [not_null]
+      - name: deduplicated_skills
+        description: Distinct recognized skills mentioned by representatives.
+        data_tests: [not_null]
+  - name: mart_company_hiring
+    description: One row per employer. Counts reflect collected postings, not confirmed hires.
+    columns:
+      - name: company_name
+        description: Employer name as processed.
+        data_tests: [unique, not_null]
+      - name: total_jobs
+        description: All collected postings in this group.
+        data_tests: [not_null]
+      - name: deduplicated_jobs
+        description: Postings retained using one representative per content group across the dataset.
+        data_tests: [not_null]
+  - name: mart_location_demand
+    description: One row per location including unknown. Counts reflect collected postings, not confirmed hires.
+    columns:
+      - name: location
+        description: Standardized location. Null groups unknown locations.
+      - name: total_jobs
+        description: All collected postings in this group.
+        data_tests: [not_null]
+      - name: deduplicated_jobs
+        description: Postings retained using one representative per content group across the dataset.
+        data_tests: [not_null]
+  - name: mart_job_trends
+    description: One row per observed posting date. Counts reflect collected postings, not confirmed hires.
+    columns:
+      - name: posted_date
+        description: UTC posting day. Only observed days are included.
+        data_tests: [unique, not_null]
+      - name: total_jobs
+        description: All collected postings in this group.
+        data_tests: [not_null]
+      - name: deduplicated_jobs
+        description: Postings retained using one representative per content group across the dataset.
+        data_tests: [not_null]
+  - name: mart_skill_combinations
+    description: One row per observed unordered pair. Each posting contributes at most once to each pair.
+    columns:
+      - name: skill_a_id
+        description: Lower canonical skill ID.
+        data_tests: [not_null]
+      - name: skill_a_name
+        description: First skill label.
+        data_tests: [not_null]
+      - name: skill_b_id
+        description: Higher canonical skill ID.
+        data_tests: [not_null]
+      - name: skill_b_name
+        description: Second skill label.
+        data_tests: [not_null]
+      - name: total_jobs
+        description: All collected postings in this group.
+        data_tests: [not_null]
+      - name: deduplicated_jobs
+        description: Postings retained using one representative per content group across the dataset.
+        data_tests: [not_null]
+  - name: mart_skill_demand
+    description: One row per observed skill. Shares can sum above 100 percent because jobs can mention multiple skills.
+    columns:
+      - name: skill_id
+        description: Canonical skill identifier.
+        data_tests: [unique, not_null]
+      - name: skill_name
+        description: Standardized skill label.
+        data_tests: [not_null]
+      - name: total_jobs
+        description: All collected postings in this group.
+        data_tests: [not_null]
+      - name: deduplicated_jobs
+        description: Postings retained using one representative per content group across the dataset.
+        data_tests: [not_null]
+      - name: demand_pct
+        description: Percentage of all postings mentioning this skill, including untagged postings in the denominator.
+        data_tests: [not_null]
+      - name: deduplicated_demand_pct
+        description: Percentage of all representative postings mentioning this skill.
+        data_tests: [not_null]
