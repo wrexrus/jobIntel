@@ -1,0 +1,20 @@
+FROM python:3.12-slim
+
+ENV PYTHONDONTWRITEBYTECODE=1 \
+    PYTHONUNBUFFERED=1 \
+    DBT_SEND_ANONYMOUS_USAGE_STATS=false \
+    DBT_VERSION_CHECK=false
+
+COPY requirements-dbt.txt /tmp/requirements-dbt.txt
+RUN python -m pip install --no-cache-dir -r /tmp/requirements-dbt.txt \
+    && python -m pip check
+
+RUN apt-get update \
+    && apt-get install -y --no-install-recommends git \
+    && rm -rf /var/lib/apt/lists/*
+
+RUN useradd --create-home --uid 10002 dbt
+USER dbt
+WORKDIR /home/dbt
+ENTRYPOINT ["dbt"]
+CMD ["--version"]

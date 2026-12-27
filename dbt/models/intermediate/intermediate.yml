@@ -1,0 +1,85 @@
+version: 2
+
+models:
+  - name: int_job_skills
+    description: One row per job and recognized skill. Use for skill demand by company or title.
+    columns:
+      - name: job_id
+        description: Job posting identifier.
+        data_tests:
+          - not_null
+      - name: job_title
+        description: Standardized job title.
+      - name: company_name
+        description: Hiring company.
+      - name: location
+        description: Standardized location when available.
+      - name: posted_date
+        description: Posting date.
+      - name: is_remote
+        description: Whether the job is remote.
+      - name: content_group_id
+        description: Representative job ID for matching content.
+      - name: is_duplicate
+        description: Flags a potential duplicate within the content group.
+      - name: skill_id
+        description: Recognized skill identifier.
+        data_tests:
+          - not_null
+      - name: skill_name
+        description: Standardized skill name.
+        data_tests:
+          - not_null
+  - name: int_job_skill_counts
+    description: One row per posting, including jobs with no recognized skills. Use for coverage and averages.
+    columns:
+      - name: job_id
+        description: Job posting identifier.
+        data_tests:
+          - not_null
+          - unique
+      - name: job_title
+        description: Standardized job title.
+      - name: company_name
+        description: Hiring company.
+      - name: location
+        description: Standardized location when available.
+      - name: posted_date
+        description: Posting date.
+      - name: is_remote
+        description: Whether the job is remote.
+      - name: content_group_id
+        description: Representative job ID for matching content.
+      - name: is_duplicate
+        description: Flags a potential duplicate within the content group.
+      - name: skill_count
+        description: Number of recognized skills, including zero.
+        data_tests:
+          - not_null
+  - name: int_skill_pairs
+    description: One row per unordered pair of distinct skills within a job. Pair order follows IDs, not importance.
+    columns:
+      - name: job_id
+        description: Job posting identifier.
+        data_tests:
+          - not_null
+      - name: content_group_id
+        description: Representative job ID for matching content.
+      - name: is_duplicate
+        description: Flags a potential duplicate within the content group.
+      - name: skill_a_id
+        description: Lower skill ID.
+        data_tests:
+          - not_null
+      - name: skill_a_name
+        description: Name of the first skill.
+        data_tests:
+          - not_null
+      - name: skill_b_id
+        description: Higher skill ID.
+        data_tests:
+          - not_null
+      - name: skill_b_name
+        description: Name of the second skill.
+        data_tests:
+          - not_null

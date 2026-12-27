@@ -1,4 +1,24 @@
 services:
+  dbt:
+    profiles: [dbt]
+    build:
+      context: .
+      dockerfile: Dockerfile.dbt
+    image: jobintel-dbt:1.11.17
+    working_dir: /home/dbt/project
+    volumes:
+      - ./dbt:/home/dbt/project
+    env_file:
+      - path: ./.dbt.env
+        format: raw
+        required: false
+    environment:
+      DBT_PROFILES_DIR: /home/dbt/project
+      DBT_HOST: host.docker.internal
+      DBT_PORT: "5432"
+      DBT_DATABASE: jobintel
+      DBT_USER: jobintel_dbt
+
   pipeline:
     build: .
     image: jobintel:1.0

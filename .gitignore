@@ -11,6 +11,11 @@ __pycache__/
 *.pyc
 .env
 .airflow.env
+.dbt.env
+dbt/target/
+dbt/logs/
+dbt/dbt_packages/
+dbt/.user.yml
 data/raw/
 
 # Application logs

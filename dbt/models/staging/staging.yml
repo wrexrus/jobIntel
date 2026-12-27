@@ -1,0 +1,59 @@
+version: 2
+
+models:
+  - name: stg_jobs
+    description: One row per posting ever collected, using its latest processed details.
+    columns:
+      - name: job_id
+        description: Unique posting identifier used to join skill mentions.
+        data_tests: [unique, not_null]
+      - name: job_title
+        description: Standardized role title including seniority where provided.
+        data_tests: [not_null]
+      - name: company_name
+        description: Employer name for grouping postings.
+        data_tests: [not_null]
+      - name: location
+        description: Standardized location label. Null means the source location is unknown.
+      - name: posted_date
+        description: Source posting date in UTC, independent of when JobIntel first saw it.
+        data_tests: [not_null]
+      - name: is_remote
+        description: Source remote flag, independent of the location label.
+        data_tests: [not_null]
+      - name: content_group_id
+        description: ID of the posting chosen to represent matching content.
+        data_tests: [not_null]
+      - name: is_duplicate
+        description: True for additional group members. These can still be distinct vacancies.
+        data_tests: [not_null]
+
+  - name: stg_skills
+    description: One row per canonical skill known to JobIntel.
+    columns:
+      - name: skill_id
+        description: Unique skill identifier used to join postings.
+        data_tests: [unique, not_null]
+      - name: skill_name
+        description: Display name shared by aliases such as Postgres and PostgreSQL.
+        data_tests: [unique, not_null]
+
+  - name: stg_job_skills
+    description: One row per posting and skill mention. Repeated mentions count once.
+    columns:
+      - name: job_id
+        description: Posting that mentions the skill.
+        data_tests:
+          - not_null
+          - relationships:
+              arguments:
+                to: ref('stg_jobs')
+                field: job_id
+      - name: skill_id
+        description: Mentioned skill, which may be optional.
+        data_tests:
+          - not_null
+          - relationships:
+              arguments:
+                to: ref('stg_skills')
+                field: skill_id

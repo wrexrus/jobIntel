@@ -1,0 +1,44 @@
+version: 2
+
+sources:
+  - name: processed
+    schema: processed
+    description: Current JobIntel records maintained by the Python processing loader.
+    tables:
+      - name: jobs
+        description: One cleaned record per source posting, including potential duplicates.
+        columns:
+          - name: job_id
+            description: Stable JobIntel identifier shared with ingestion.
+          - name: standardized_title
+            description: Normalized title retaining seniority and role qualifiers.
+          - name: company_name
+            description: Employer label supplied by the source.
+          - name: standardized_location
+            description: Normalized place or work arrangement, null when unknown.
+          - name: clean_description
+            description: Plain text used by the Python skill extractor.
+          - name: posted_date
+            description: UTC calendar date of source creation.
+          - name: remote
+            description: Remote flag supplied by the job board.
+          - name: missing_fields
+            description: Names of unreported optional fields.
+          - name: content_group_id
+            description: Job ID representing the matching content group.
+          - name: processed_at
+            description: Timestamp of the most recent write to this processed job.
+      - name: skills
+        description: Dictionary of recognized technical skills.
+        columns:
+          - name: skill_id
+            description: Generated skill identifier.
+          - name: skill_name
+            description: Canonical label after alias resolution.
+      - name: job_skills
+        description: One association per posting and detected skill.
+        columns:
+          - name: job_id
+            description: Posting containing the mention.
+          - name: skill_id
+            description: Skill detected in the cleaned description.
