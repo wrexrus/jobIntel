@@ -2,7 +2,7 @@
 x-airflow: &airflow
   image: apache/airflow:3.4.1-python3.12
   networks: [airflow]
-  environment:
+  environment: &airflow-env
     AIRFLOW__CORE__EXECUTOR: LocalExecutor
     AIRFLOW__CORE__PARALLELISM: "2"
     AIRFLOW__CORE__LOAD_EXAMPLES: "false"
@@ -63,6 +63,23 @@ services:
 
   airflow-scheduler:
     <<: *airflow
+    image: jobintel-airflow:3.4.1-dbt
+    build:
+      context: .
+      dockerfile: Dockerfile.airflow
+    env_file:
+      - path: ./.dbt.env
+        format: raw
+    environment:
+      <<: *airflow-env
+      DBT_PROJECT_DIR: /opt/jobintel/dbt
+      DBT_PROFILES_DIR: /opt/jobintel/dbt
+      DBT_TARGET_PATH: /tmp/jobintel-dbt/target
+      DBT_LOG_PATH: /tmp/jobintel-dbt/logs
+      DBT_HOST: host.docker.internal
+      DBT_PORT: "5432"
+      DBT_DATABASE: jobintel
+      DBT_USER: jobintel_dbt
     command: scheduler
     # LocalExecutor runs tasks here. YAML replaces the shared volume list.
     volumes:
@@ -72,6 +89,7 @@ services:
       - ./ingestion:/opt/jobintel/ingestion:ro
       - ./database:/opt/jobintel/database:ro
       - ./processing:/opt/jobintel/processing:ro
+      - ./dbt:/opt/jobintel/dbt:ro
       - ./.env:/opt/jobintel/.env:ro
       - ${JOBINTEL_RAW_DIR:-./data/raw}:/opt/jobintel/data/raw
       - ${JOBINTEL_LOG_DIR:-./logs}:/opt/jobintel/logs

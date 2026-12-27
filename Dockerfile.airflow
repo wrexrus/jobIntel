@@ -1,0 +1,12 @@
+FROM apache/airflow:3.4.1-python3.12
+
+# Keep Airflow's interpreter and PATH unchanged.
+ENV DBT_BIN=/home/airflow/dbt-venv/bin/dbt \
+    DBT_SEND_ANONYMOUS_USAGE_STATS=false \
+    DBT_VERSION_CHECK=false
+
+COPY requirements-dbt.txt /tmp/requirements-dbt.txt
+RUN git --version \
+    && python -m venv /home/airflow/dbt-venv \
+    && /home/airflow/dbt-venv/bin/python -m pip install --no-cache-dir -r /tmp/requirements-dbt.txt \
+    && /home/airflow/dbt-venv/bin/python -m pip check
