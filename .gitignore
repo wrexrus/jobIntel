@@ -10,6 +10,7 @@ TECHNOLOGIES.md
 __pycache__/
 *.pyc
 .env
+.airflow.env
 data/raw/
 
 # Application logs

@@ -208,6 +208,32 @@ def test_failure_preserves_previous_page(pages, tmp_path):
     assert json.loads(saved.read_text()) == page([1], "second")
 
 
+def test_retry_publishes_only_complete_snapshot(pages, tmp_path, monkeypatch):
+    from database import load
+
+    monkeypatch.setattr(load, "RAW_DIR", tmp_path)
+    pages.side_effect = [page([1], "second"), requests.Timeout(), page([2])]
+    with pytest.raises(requests.Timeout):
+        extract.extract_jobs()
+    assert load.snapshot_directories() == []
+    extract.extract_jobs()
+    completed, = load.snapshot_directories()
+    datetime.strptime(completed.name, "%Y%m%dT%H%M%S%fZ")
+    assert load.read_json_file(completed / "page-001.json") == [2]
+    partial, = tmp_path.glob(".partial-*")
+    assert load.read_json_file(partial / "page-001.json") == [1]
+
+
+def test_interrupted_save_is_invisible_to_loader(pages, tmp_path, monkeypatch):
+    from database import load
+
+    monkeypatch.setattr(load, "RAW_DIR", tmp_path)
+    with patch.object(extract, "save_raw_data", side_effect=KeyboardInterrupt):
+        with pytest.raises(KeyboardInterrupt):
+            extract.extract_jobs()
+    assert load.snapshot_directories() == []
+
+
 def test_start_log(pages, caplog):
     extract.extract_jobs()
     assert (extract.logger.name, logging.INFO, "Extraction started") in caplog.record_tuples

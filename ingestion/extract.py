@@ -139,12 +139,12 @@ def fetch_jobs(url: str) -> dict:
     raise RuntimeError("Request attempts exhausted.")
 
 
-def create_run_directory() -> Path:
+def create_run_directory(*, prefix: str = "") -> Path:
     timestamp = datetime.now(timezone.utc).strftime(
         "%Y%m%dT%H%M%S%fZ"
     )
 
-    run_directory = RAW_DATA_DIR / timestamp
+    run_directory = RAW_DATA_DIR / (prefix + timestamp)
     run_directory.mkdir(parents=True, exist_ok=False)
 
     return run_directory
@@ -167,10 +167,12 @@ def save_raw_data(
 def extract_jobs() -> None:
     start_time = time.perf_counter()
 
-    run_directory = create_run_directory()
+    # A killed or timed-out attempt must never publish half a snapshot.
+    run_directory = create_run_directory(prefix=".partial-")
+    final_directory = RAW_DATA_DIR / run_directory.name.removeprefix(".partial-")
 
     logger.info("Extraction started")
-    logger.info("Run ID: %s", run_directory.name)
+    logger.info("Run ID: %s", final_directory.name)
     logger.info("Maximum pages: %d", MAX_PAGES)
 
     next_url = API_URL
@@ -221,12 +223,13 @@ def extract_jobs() -> None:
     else:
         logger.info("All available pages fetched.")
 
+    run_directory.rename(final_directory)
     duration = time.perf_counter() - start_time
 
     logger.info("Extraction completed")
     logger.info("Total pages fetched: %d", page_number - 1)
     logger.info("Total job records fetched: %d", total_jobs)
-    logger.info("Raw data saved to: %s", run_directory)
+    logger.info("Raw data saved to: %s", final_directory)
     logger.info("Extraction duration: %.2f seconds", duration)
 
 

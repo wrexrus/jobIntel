@@ -2,7 +2,9 @@
 
 JobIntel turns [Arbeitnow](https://www.arbeitnow.com/blog/job-board-api) listings into searchable PostgreSQL tables. One command saves the source pages, tracks changes to each posting, cleans the latest descriptions and links jobs to the skills they mention.
 
-**Phase 3 snapshot** — Six runs captured 8,862 observations of 4,323 distinct postings. The processor found 76 skills across 2,096 postings. Runs start manually.
+**Phase 4 · Daily collection at 9 AM IST** — Apache Airflow schedules extraction, loading, processing and verification. A fresh installation starts paused. You can also run the pipeline manually.
+
+On December 27, 2026, nine snapshots contained 13,280 observations of 4,781 postings. The processor recognized 76 skills across 2,300 postings. These counts describe the collected sample, including older postings.
 
 ## Quick start
 
@@ -18,7 +20,30 @@ py -3.12 -m venv .venv
 
 [Development requirements](requirements-dev.txt) include pytest and the [runtime dependencies](requirements.txt). To run the extractor alone, install from `requirements.txt`.
 
-## Run the pipeline
+## How automation works
+
+The [JobIntel DAG](airflow/dags/jobintel.py) defines four tasks. Airflow runs each task only after its predecessor succeeds.
+
+```mermaid
+flowchart LR
+    A[09:00 Asia/Kolkata] --> B[extract_jobs]
+    B --> C[load_jobs]
+    C --> D[process_jobs]
+    D --> E[verify_data]
+```
+
+| Task | Result |
+| --- | --- |
+| `extract_jobs` | Save up to five API pages. Publish the snapshot only when the download finishes. |
+| `load_jobs` | Load pending snapshots, preserve prior observations and skip completed runs. |
+| `process_jobs` | Clean current postings, extract skills and commit verified results. |
+| [`verify_data`](database/verify_processed.py) | Read the committed data in a fresh transaction and compare it with expected job fields and skill links. |
+
+Each task gets up to three retries five minutes apart and a 15-minute timeout per attempt. Only one DAG run can be active. Catchup is disabled, although enabling the DAG can start the most recent eligible time slot immediately.
+
+**Recovery in practice.** During the first manual DAG run, a Windows PostgreSQL process crashed while loading. The database recovered and Airflow retried only `load_jobs` using the saved pages. All four tasks finished. The subsequent scheduled run succeeded on its first attempt and added 1,488 observations without changing the processed rows. The database crash cause remains unresolved.
+
+## Run manually
 
 After [PostgreSQL setup](#first-time-postgresql-setup), run this from the repository root in PowerShell.
 
@@ -41,6 +66,16 @@ flowchart TD
 ```
 
 [The pipeline](pipeline.py) stops if extraction fails. The [ingestion loader](database/load.py) checks all local folders and commits each pending run separately. Only a clean ingestion result starts [processing](database/process.py). Processing verifies job values and skill links, then repeats the writes to check that zero rows change before committing. Check `logs/extraction.log` on failure.
+
+With Docker Desktop running, the [standalone Compose service](compose.yaml) runs the same manual pipeline. It uses the [Dockerfile](Dockerfile), reads `.env` at runtime and mounts `data/raw` and `logs` for persistence.
+
+```powershell
+docker compose build pipeline
+docker compose run --rm pipeline python -m pip check
+docker compose run --rm pipeline
+```
+
+The last command fetches live data and commits changes. Avoid starting it during an Airflow run. SQL reports run separately.
 
 ### How history works
 
@@ -66,13 +101,13 @@ The processor reads the latest version of every job. The original JSON and histo
 | `2026-01-01 02:00 +05:30` | [Convert to UTC](processing/dates.py) before taking the date | `2025-12-31` |
 | `Postgres and PostgreSQL` | [Resolve skill aliases](processing/skills.py) and count each once per job | `PostgreSQL` |
 
-[Quality checks](processing/quality.py) flag missing fields and group matching content without deleting postings. Two listings with identical descriptions may represent separate openings. The six-run snapshot had 4,284 content groups.
+[Quality checks](processing/quality.py) flag missing fields and group matching content without deleting postings. Two listings with identical descriptions may represent separate openings. The nine-run snapshot had 4,698 content groups.
 
 | Table | Purpose | Snapshot rows |
 | --- | --- | ---: |
-| `processed.jobs` | One cleaned record per source job, including missing fields and content group | 4,323 |
+| `processed.jobs` | One cleaned record per source job, including missing fields and content group | 4,781 |
 | `processed.skills` | One name per recognized skill | 76 |
-| `processed.job_skills` | One link per job and skill pair | 7,563 |
+| `processed.job_skills` | One link per job and skill pair | 8,271 |
 
 ### Explore the results
 
@@ -102,6 +137,32 @@ if (!(Test-Path .env)) { Copy-Item .env.example .env }
 ```
 
 The setup script prompts for a new `jobintel_user` password. Set `DB_HOST`, `DB_PORT`, `DB_NAME` (`jobintel`), `DB_USER` (`jobintel_user`) and `DB_PASSWORD` in your local `.env`. Keep passwords out of Git. Verify with `.\.venv\Scripts\python.exe -m database.connection`.
+
+## Start Airflow locally
+
+After PostgreSQL setup, start Docker Desktop in Linux container mode. The [Airflow overlay](compose.airflow.yaml) uses Airflow 3.4.1 with LocalExecutor. The scheduler runs Python modules from the mounted project folders. JobIntel uses PostgreSQL on Windows via `host.docker.internal`. Airflow stores schedules and task history in a separate PostgreSQL 16 container named `airflow-db`.
+
+Run these commands from the repository root in PowerShell. The [configuration helper](airflow/init_env.py) keeps existing keys. Keep `.airflow.env` private and retain it with the metadata volume.
+
+```powershell
+.\.venv\Scripts\python.exe airflow/init_env.py
+$af = @('--env-file', '.airflow.env', '-f', 'compose.yaml', '-f', 'compose.airflow.yaml')
+docker compose @af config --quiet
+docker compose @af pull airflow-db airflow-api
+docker compose @af up -d airflow-db airflow-init airflow-api airflow-dag-processor airflow-scheduler
+docker compose @af ps -a
+```
+
+The initializer should exit with code 0. If the API reports permission denied writing `passwords.json` on a new volume, give the Airflow user ownership of the config directory and restart the affected services.
+
+```powershell
+docker compose @af run --rm --no-deps --user 0 --entrypoint chown airflow-api 50000:0 /opt/airflow/config
+docker compose @af up -d airflow-api airflow-scheduler
+```
+
+Open the [local dashboard](http://localhost:8080/dags). Sign in as `admin`. To see the generated password in a private terminal, run `docker compose @af exec -T airflow-api cat /opt/airflow/config/passwords.json`. Keep that output private.
+
+Select `jobintel_pipeline` and enable it when ready for live writes. The schedule is 09:00 IST (03:30 UTC). Check Grid and task logs before retrying. After a failure, fix the cause and clear only the failed task and blocked downstream tasks in the same run. The manual pipeline remains available independently.
 
 ### Inspect or retry saved pages
 
@@ -147,11 +208,11 @@ The [extractor](ingestion/extract.py) preserves the parsed response, including `
 
 ## Tests
 
-The quick start runs **172 offline cases** and skips eight PostgreSQL cases. The full Phase 3 run passed all 180 cases.
+The quick start runs **174 offline cases** and skips eight optional PostgreSQL cases. The live DAG and recovery checks are separate from pytest.
 
 | Suite | Cases | Coverage |
 | --- | ---: | --- |
-| [Extraction](tests/test_extract.py) | 35 | Retries, pagination, JSON storage and logs |
+| [Extraction](tests/test_extract.py) | 37 | Retries, pagination, JSON storage and logs |
 | [Preparation](tests/test_load.py) | 35 | Validation, duplicates, page gaps and checksums |
 | [PostgreSQL](tests/test_database.py) | 8 | Updates, history, rollback, replay and recovery |
 | [Descriptions](tests/test_descriptions.py) and [titles](tests/test_titles.py) | 32 | Encoded HTML, casing and seniority |
@@ -170,8 +231,8 @@ try { .\.venv\Scripts\python.exe -m pytest -s -q } finally { Remove-Item Env:JOB
 ## Limits and roadmap
 
 - One source and a five-page cap give a sample of the market. A changed slug can make a repost look new.
-- Collection is manual. Interrupted downloads have no automatic resume. Raw files and logs accumulate locally.
+- Local scheduling requires an awake host, Docker Desktop, Airflow and Windows PostgreSQL. Monitoring uses the Airflow dashboard. External alerts are not configured.
 - Title, place and skill rules use a limited vocabulary. A job without recognized skills may still require specialist knowledge.
 - Processing reads the full dataset into memory each time. Ingestion skips unchanged completed runs.
-- **Phase 4** is planned for Docker, Docker Compose and scheduled runs with Airflow.
-- Later phases cover analytics models, a search API and dashboard, AI matching and cloud deployment.
+- Interrupted downloads remain in `.partial-` folders for inspection. Retries restart at page one. Raw data and logs accumulate locally.
+- **Next planned phase** — build tested analytics models with dbt. A job market dashboard, AI matching and cloud deployment follow later.

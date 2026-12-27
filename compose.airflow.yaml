@@ -1,0 +1,94 @@
+# Overlay for local Airflow. Use with compose.yaml and --env-file .airflow.env.
+x-airflow: &airflow
+  image: apache/airflow:3.4.1-python3.12
+  networks: [airflow]
+  environment:
+    AIRFLOW__CORE__EXECUTOR: LocalExecutor
+    AIRFLOW__CORE__PARALLELISM: "2"
+    AIRFLOW__CORE__LOAD_EXAMPLES: "false"
+    AIRFLOW__CORE__DAGS_ARE_PAUSED_AT_CREATION: "true"
+    AIRFLOW__CORE__EXECUTION_API_SERVER_URL: http://airflow-api:8080/execution/
+    AIRFLOW__CORE__SIMPLE_AUTH_MANAGER_USERS: "admin:admin"
+    AIRFLOW__CORE__SIMPLE_AUTH_MANAGER_PASSWORDS_FILE: /opt/airflow/config/passwords.json
+    AIRFLOW__DATABASE__SQL_ALCHEMY_CONN: "postgresql+psycopg2://airflow:${AF_METADATA_PASSWORD:?Run airflow/init_env.py}@airflow-db:5432/airflow_meta"
+    AIRFLOW__CORE__FERNET_KEY: ${AF_FERNET_KEY:?Missing Airflow Fernet key}
+    AIRFLOW__API_AUTH__JWT_SECRET: ${AF_JWT_SECRET:?Missing Airflow JWT secret}
+    AIRFLOW__API__SECRET_KEY: ${AF_API_SECRET:?Missing Airflow API secret}
+  volumes:
+    - ./airflow/dags:/opt/airflow/dags:ro
+    - airflow-logs:/opt/airflow/logs
+    - airflow-config:/opt/airflow/config
+  depends_on:
+    airflow-init:
+      condition: service_completed_successfully
+
+services:
+  # Starting the Airflow stack must never implicitly run live ingestion.
+  pipeline:
+    profiles: [manual]
+
+  airflow-db:
+    image: postgres:16
+    networks: [airflow]
+    environment:
+      POSTGRES_USER: airflow
+      POSTGRES_DB: airflow_meta
+      POSTGRES_PASSWORD: ${AF_METADATA_PASSWORD:?Run airflow/init_env.py}
+    volumes:
+      - airflow-metadata:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U airflow -d airflow_meta"]
+      interval: 5s
+      timeout: 5s
+      retries: 20
+
+  airflow-init:
+    <<: *airflow
+    command: db migrate
+    depends_on:
+      airflow-db:
+        condition: service_healthy
+
+  airflow-api:
+    <<: *airflow
+    command: api-server
+    ports:
+      - "127.0.0.1:8080:8080"
+    healthcheck:
+      test: ["CMD", "curl", "--fail", "http://localhost:8080/api/v2/monitor/health"]
+      interval: 15s
+      timeout: 10s
+      retries: 10
+      start_period: 30s
+
+  airflow-scheduler:
+    <<: *airflow
+    command: scheduler
+    # LocalExecutor runs tasks here. YAML replaces the shared volume list.
+    volumes:
+      - ./airflow/dags:/opt/airflow/dags:ro
+      - airflow-logs:/opt/airflow/logs
+      - airflow-config:/opt/airflow/config
+      - ./ingestion:/opt/jobintel/ingestion:ro
+      - ./database:/opt/jobintel/database:ro
+      - ./processing:/opt/jobintel/processing:ro
+      - ./.env:/opt/jobintel/.env:ro
+      - ${JOBINTEL_RAW_DIR:-./data/raw}:/opt/jobintel/data/raw
+      - ${JOBINTEL_LOG_DIR:-./logs}:/opt/jobintel/logs
+    depends_on:
+      airflow-init:
+        condition: service_completed_successfully
+      airflow-api:
+        condition: service_healthy
+
+  airflow-dag-processor:
+    <<: *airflow
+    command: dag-processor
+
+networks:
+  airflow:
+
+volumes:
+  airflow-metadata:
+  airflow-logs:
+  airflow-config:

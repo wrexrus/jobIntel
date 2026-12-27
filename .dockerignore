@@ -1,0 +1,15 @@
+# Exclude everything by default, including .env, .venv, .git, data and logs.
+**
+
+# Only send runtime dependencies and Python sources to the builder.
+!requirements.txt
+!pipeline.py
+!ingestion/
+ingestion/**
+!ingestion/*.py
+!database/
+database/**
+!database/*.py
+!processing/
+processing/**
+!processing/*.py

@@ -313,10 +313,16 @@ def process_run(cursor: psycopg.Cursor, directory: Path, *, backfill: bool = Fal
     return result
 
 
+def snapshot_directories() -> list[Path]:
+    """Ignore in-progress and interrupted downloads, including earlier attempts."""
+    return sorted(path for path in RAW_DIR.iterdir()
+                  if path.is_dir() and not path.name.startswith(".partial-"))
+
+
 def load_runs(*, commit: bool = False, backfill: bool = False) -> int:
     from database.connection import get_connection
 
-    directories = sorted(path for path in RAW_DIR.iterdir() if path.is_dir())
+    directories = snapshot_directories()
     if not directories:
         raise ValueError("No snapshots found")
     issues = 0
@@ -358,7 +364,7 @@ def main() -> int:
             logger.error("Load stopped: %s", error)
             return 1
 
-    directories = sorted(path for path in RAW_DIR.iterdir() if path.is_dir())
+    directories = snapshot_directories()
     if not directories:
         logger.error("No extraction runs in %s", RAW_DIR)
         return 1

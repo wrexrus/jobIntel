@@ -1,0 +1,20 @@
+services:
+  pipeline:
+    build: .
+    image: jobintel:1.0
+    environment:
+      DB_HOST: host.docker.internal
+    volumes:
+      # python-dotenv reads credentials at runtime without copying them into the image.
+      - type: bind
+        source: ./.env
+        target: /app/.env
+        read_only: true
+        bind:
+          create_host_path: false
+      - type: bind
+        source: ${JOBINTEL_RAW_DIR:-./data/raw}
+        target: /app/data/raw
+      - type: bind
+        source: ${JOBINTEL_LOG_DIR:-./logs}
+        target: /app/logs
