@@ -8,6 +8,7 @@ from psycopg.rows import dict_row
 from pydantic import BaseModel, Field, NonNegativeInt
 
 from backend.database import get_connection
+from backend.documentation import success_example
 
 router = APIRouter(tags=["Analytics"])
 
@@ -19,11 +20,11 @@ class SkillDemand(BaseModel):
     demand_pct: float = Field(ge=0, le=100)
 
 
-@router.get("/skills", responses={503: {"description": "Analytics unavailable"}})
+@router.get("/skills", responses=success_example("skills"))
 def skill_demand(
-    limit: int = Query(10, ge=1, le=100),
-    sort_by: Literal["jobs", "demand_pct", "skill_name"] = "jobs",
-    order: Literal["asc", "desc"] = "desc",
+    limit: int = Query(10, ge=1, le=100, description="Maximum results after sorting."),
+    sort_by: Literal["jobs", "demand_pct", "skill_name"] = Query("jobs", description="Field used to sort results."),
+    order: Literal["asc", "desc"] = Query("desc", description="Ascending or descending order."),
     deduplicated: bool = Query(False, description="Count one posting per content group."),
     conn: Connection = Depends(get_connection, scope="function"),
 ) -> list[SkillDemand]:

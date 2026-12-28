@@ -70,6 +70,6 @@ def test_timeout_and_recovery(api):
     cursor.execute.side_effect = QueryCanceled("private detail")
     response = client.get(URL)
     assert response.status_code == 503
-    assert response.json() == {"detail": "Analytics unavailable"}
+    assert response.json() == {"error": {"code": "ANALYTICS_UNAVAILABLE", "message": "Analytics unavailable"}}
     cursor.execute.side_effect = None
     assert client.get(URL).status_code == 200

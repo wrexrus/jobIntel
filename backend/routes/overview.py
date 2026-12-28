@@ -1,11 +1,13 @@
 """Market totals supplied by the dbt reporting view."""
 
-from fastapi import APIRouter, Depends, HTTPException
+from fastapi import APIRouter, Depends
 from psycopg import Connection
 from psycopg.rows import dict_row
 from pydantic import BaseModel, NonNegativeInt
 
 from backend.database import get_connection
+from backend.errors import APIError
+from backend.documentation import success_example
 
 router = APIRouter(tags=["Analytics"])
 
@@ -19,7 +21,7 @@ class MarketOverview(BaseModel):
     deduplicated_skills: NonNegativeInt
 
 
-@router.get("/overview", responses={503: {"description": "Analytics unavailable"}})
+@router.get("/overview", responses=success_example("overview"))
 def market_overview(conn: Connection = Depends(get_connection, scope="function")) -> MarketOverview:
     """Count collected postings, companies and skills, also using one posting per content group."""
     with conn.cursor(row_factory=dict_row) as cursor:
@@ -32,5 +34,5 @@ def market_overview(conn: Connection = Depends(get_connection, scope="function")
         """)
         rows = cursor.fetchall()
     if len(rows) != 1:
-        raise HTTPException(status_code=503, detail="Analytics unavailable")
+        raise APIError(503, "ANALYTICS_UNAVAILABLE", "Analytics unavailable")
     return MarketOverview.model_validate(rows[0])

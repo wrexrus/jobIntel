@@ -52,7 +52,7 @@ def test_unavailable_and_recovery(api, failure, caplog):
         cursor.execute.side_effect = InsufficientPrivilege("private detail")
     response = client.get(URL)
     assert response.status_code == 503
-    assert response.json() == {"detail": "Analytics unavailable"}
+    assert response.json() == {"error": {"code": "ANALYTICS_UNAVAILABLE", "message": "Analytics unavailable"}}
     assert "private detail" not in caplog.text
     pool.connection.side_effect = cursor.execute.side_effect = None
     cursor.fetchall.return_value = [COUNTS]

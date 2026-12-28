@@ -9,6 +9,8 @@ from fastapi import HTTPException, Request
 from psycopg import Connection, Error
 from psycopg_pool import ConnectionPool
 
+from backend.errors import APIError
+
 
 def create_pool() -> ConnectionPool:
     """Use only the API credentials, never the ingestion configuration."""
@@ -45,4 +47,4 @@ def get_connection(request: Request) -> Iterator[Connection]:
             yield connection
     except Error as exc:
         logging.getLogger(__name__).warning("Analytics request failed (%s)", type(exc).__name__)
-        raise HTTPException(status_code=503, detail="Analytics unavailable") from None
+        raise APIError(503, "ANALYTICS_UNAVAILABLE", "Analytics unavailable") from None

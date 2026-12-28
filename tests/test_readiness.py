@@ -36,7 +36,7 @@ def test_unavailable_pool_and_recovery(api, error, caplog):
     pool.connection.assert_not_called()
     response = client.get("/api/v1/ready")
     assert response.status_code == 503
-    assert response.json() == {"status": "not_ready"}
+    assert response.json() == {"error": {"code": "NOT_READY", "message": "Database not ready"}}
     assert "private-connection-detail" not in caplog.text
     pool.connection.side_effect = None
     assert client.get("/api/v1/ready").status_code == 200
@@ -52,6 +52,6 @@ def test_query_failure_returns_connection(api, error):
     context.__enter__.return_value.execute.side_effect = [None, error("private-query-detail")]
     response = client.get("/api/v1/ready")
     assert response.status_code == 503
-    assert response.json() == {"status": "not_ready"}
+    assert response.json() == {"error": {"code": "NOT_READY", "message": "Database not ready"}}
     context.__exit__.assert_called_once()
     assert context.__exit__.call_args.args[0] is error

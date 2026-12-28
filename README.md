@@ -2,7 +2,7 @@
 
 JobIntel turns [Arbeitnow](https://www.arbeitnow.com/blog/job-board-api) listings into searchable PostgreSQL tables. One command saves the source pages, tracks changes to each posting, cleans the latest descriptions and links jobs to the skills they mention.
 
-**Phase 5 · Daily analytics at 9 AM IST** — Airflow schedules collection, processing, verification and a dbt build. A fresh installation starts paused.
+**Phase 6 · FastAPI and React** — Airflow schedules collection, processing, verification and a dbt build. A fresh installation starts paused.
 
 The December 27, 2026 snapshot covers **4,836 postings** from 1,563 companies across ten collections. JobIntel stored 14,626 observations. Counting one representative per matching content group gives 4,735 postings. Both figures cover all collected listings, including older ones.
 
@@ -19,6 +19,82 @@ py -3.12 -m venv .venv
 ```
 
 [Development requirements](requirements-dev.txt) include pytest and the [runtime dependencies](requirements.txt). To run the extractor alone, install from `requirements.txt`.
+
+## Run the API locally
+
+Use Python 3.12 and the virtual environment from Quick start. First set up [PostgreSQL](#first-time-postgresql-setup), [load postings](#run-manually) and [build the dbt views](#set-up-dbt). If upgrading from six marts, build the new search view before verifying permissions. The dbt post-hook grants the existing API role access.
+
+**First installation only.** Run each command separately and stop on error. The [setup script](database/setup_api.sql) runs a rollback trial before creating the read-only role. Enter passwords privately. The [configuration helper](database/configure_api.py) saves a local plaintext password in Git-ignored `.api.env`. Keep it out of the browser and source control.
+
+```powershell
+psql -X -h localhost -U postgres -d jobintel -f database/setup_api.sql
+.\.venv\Scripts\python.exe database/configure_api.py
+```
+
+Start the API from the repository root. For an API-only environment, install [requirements-api.txt](requirements-api.txt) first.
+
+```powershell
+.\.venv\Scripts\python.exe -m uvicorn backend.main:app --host 127.0.0.1 --port 8000
+```
+
+Open [Swagger UI](http://127.0.0.1:8000/docs), [ReDoc](http://127.0.0.1:8000/redoc) or the [OpenAPI JSON](http://127.0.0.1:8000/openapi.json). Swagger examples are illustrative. Use **Try it out** for live results.
+
+### API reference
+
+All routes use GET under `http://127.0.0.1:8000/api/v1`. Each link is a runnable example.
+
+| Route | Result and options |
+| --- | --- |
+| [health](http://127.0.0.1:8000/api/v1/health) | Returns `ok` when the web process responds. |
+| [ready](http://127.0.0.1:8000/api/v1/ready) | Checks database connectivity and access to all seven marts. Data freshness is separate. |
+| [overview](http://127.0.0.1:8000/api/v1/overview) | Counts of postings, companies and recognized skills in both counting modes. |
+| [skills](http://127.0.0.1:8000/api/v1/skills?limit=5) | Sort by jobs, demand_pct or skill_name. |
+| [skill-combinations](http://127.0.0.1:8000/api/v1/skill-combinations?skill=Python&min_jobs=5) | Exact skill on either side, optional min_jobs. Sort by jobs, demand_pct, skill_a_name or skill_b_name. |
+| [companies](http://127.0.0.1:8000/api/v1/companies?search=recruit&min_jobs=2) | Partial name search and inclusive min_jobs or max_jobs. Sort by jobs or company_name. |
+| [locations](http://127.0.0.1:8000/api/v1/locations?include_unknown=true) | Same search and bounds as companies. Sort by jobs or location. Missing locations are excluded unless requested and never match a name search. |
+| [trends](http://127.0.0.1:8000/api/v1/trends?sort_by=jobs&order=desc) | Observed dates only. Defaults to posted_date ascending. Supports start_date and end_date. |
+| [jobs](http://127.0.0.1:8000/api/v1/jobs?skill=Python&page=2&page_size=20) | Individual postings with skills and up to 240 characters of cleaned description. |
+
+**Rankings.** Skills, pairs, companies and locations default to `sort_by=jobs&order=desc&limit=10`. Choose `asc` or `desc` and a limit from 1 to 100. Set `deduplicated=true` on rankings, trends or jobs to retain one representative per content group. Demand percentages use all postings in the selected mode, even when filtering for a specific skill.
+
+**Job search.** `search` matches the title or company. Combine it with `title`, `company`, `location`, `skill`, `remote`, `start_date` and `end_date` to narrow matches. Names use literal case-insensitive substrings, skills use exact case-insensitive names. Omit remote for both values. Date boundaries include the entire UTC posting day in YYYY-MM-DD format. Encode plus signs as `%2B` in URLs.
+
+**Pagination.** Jobs default to newest first. Use `sort_by=posted_date`, `job_title` or `company_name`. Job ID breaks ties. Pages start at 1 with 20 items. Set `page_size` from 1 to 100. The legacy `limit` must agree if supplied together. Beyond the last page, items is empty and totals remain available. New data can move page boundaries between requests.
+
+```powershell
+$page = Invoke-RestMethod 'http://127.0.0.1:8000/api/v1/jobs?skill=Python&page=2&page_size=20'
+$page | Select-Object page,page_size,total_jobs,total_pages,has_previous,has_next
+$page.items | Select-Object job_title,company_name,posted_date
+```
+
+**Errors.** Successful empty searches return HTTP 200. For failures, read the status and stable error code. For example, `/jobs?page=0` returns HTTP 422.
+
+```json
+{"error":{"code":"VALIDATION_ERROR","message":"Invalid query parameters: page"}}
+```
+
+| HTTP | Codes | Action |
+| --- | --- | --- |
+| 404 / 405 | NOT_FOUND, METHOD_NOT_ALLOWED | Check the path and use GET. |
+| 422 | VALIDATION_ERROR, INVALID_DATE_RANGE, INVALID_JOB_RANGE, CONFLICTING_PAGE_SIZE | Correct the parameters. |
+| 500 | INTERNAL_ERROR | Check server logs. |
+| 503 | NOT_READY, ANALYTICS_UNAVAILABLE | Check PostgreSQL, grants and pool capacity. |
+
+**Browser access.** CORS permits GET from `http://localhost:5173` and `http://127.0.0.1:5173` without credentials. Other origins cannot read responses through browser JavaScript. The API has no authentication. Keep it on loopback. CORS does not restrict non-browser clients.
+
+## Run the React dashboard
+
+Keep FastAPI running at `http://127.0.0.1:8000`. With Node.js and npm installed, open a second PowerShell window at the repository root.
+
+```powershell
+Set-Location frontend
+npm.cmd ci
+npm.cmd run dev
+```
+
+Open the [market overview](http://127.0.0.1:5173/). React requests five reports from FastAPI for totals, daily postings, skills, companies and locations. Switch to **Deduplicated** to count each matching content group once. **Refresh** reads the latest reports without triggering Airflow. Use **Job search** to filter postings, sort and page through matches. **Skill combinations** finds pairs containing an exact skill and meeting a minimum posting count.
+
+Run `npm.cmd run build` from `frontend` to check TypeScript and build the static files.
 
 ## How automation works
 
@@ -39,7 +115,7 @@ flowchart LR
 | `load_jobs` | Load pending snapshots, preserve prior observations and skip completed runs. |
 | `process_jobs` | Clean current postings, extract skills and commit verified results. |
 | [`verify_data`](database/verify_processed.py) | Read the committed data in a fresh transaction and compare it with expected job fields and skill links. |
-| `dbt_build` | Build 12 PostgreSQL views and run 70 data tests using one dbt thread. |
+| `dbt_build` | Build 13 PostgreSQL views and run 80 data tests using one dbt thread. |
 
 Only one DAG run can be active. Catchup is disabled, although enabling the DAG can start the most recent eligible time slot immediately. Tasks have a 15-minute timeout and up to three retries five minutes apart. The dbt command has a 14-minute limit. Recognized connection outages and timeouts can retry. Failed quality checks, SQL errors and unknown dbt failures stop immediately. Earlier commits and rebuilt views can remain visible after a failure.
 
@@ -62,6 +138,8 @@ FROM analytics.mart_skill_demand
 ORDER BY total_jobs DESC, skill_name
 LIMIT 10;
 ```
+
+The seventh mart, [job search](dbt/models/marts/job_search.yml), supplies one preview per posting, including jobs with missing locations or no recognized skills.
 
 A job mentioning Python and SQL adds one to each skill and one to the pair. Its contribution to the posting count is still one. Jobs with no recognized skills stay in the denominator. The deduplicated percentage uses only group representatives in both numerator and denominator. Identical content can describe separate openings, so both measures are available.
 
@@ -249,7 +327,7 @@ The [extractor](ingestion/extract.py) preserves the parsed response, including `
 
 ## Tests
 
-The quick start runs **174 offline cases** and skips eight optional PostgreSQL cases. The live DAG and recovery checks are separate from pytest.
+The quick start runs **312 offline cases** and skips 17 optional integration cases. The live DAG and recovery checks are separate from pytest.
 
 | Suite | Cases | Coverage |
 | --- | ---: | --- |
@@ -260,13 +338,16 @@ The quick start runs **174 offline cases** and skips eight optional PostgreSQL c
 | [Locations and dates](tests/test_locations_dates.py) | 23 | Aliases, missing places and UTC boundaries |
 | [Skills](tests/test_skills.py) and [quality](tests/test_quality.py) | 34 | Skill aliases, missing fields and duplicate groups |
 | [Processing loader](tests/test_process.py) | 8 | Mapping, transaction safeguards and skill IDs |
+| [FastAPI](backend/main.py) | 138 | Route contracts, filters, pagination, errors, CORS and docs |
+| [Live API integration](tests/test_api_integration.py) | 9 | Read-only views, concurrency, pool recovery and shutdown |
 | [Pipeline](tests/test_pipeline.py) | 5 | Stage order, exit codes and failures |
 
-The optional integration suite requires a separately provisioned, empty `jobintel_test` database on localhost port 5432 with the same migrated ingestion schema and equivalent table grants for `jobintel_test_user`. That role must lack CONNECT on `jobintel`. The project setup scripts target the main database only. Tests prompt privately for the test password and roll back each case.
+The nine API integration cases use the main reporting views through the read-only API role. Run them outside a data refresh. The eight ingestion integration cases require a separately provisioned, empty `jobintel_test` database on localhost port 5432 with the same migrated ingestion schema and equivalent table grants for `jobintel_test_user`. That role must lack CONNECT on `jobintel`. The project setup scripts target the main database only. Tests prompt privately for the test password and roll back each case.
 
 ```powershell
+$env:JOBINTEL_API_INTEGRATION = '1'
 $env:JOBINTEL_INTEGRATION = '1'
-try { .\.venv\Scripts\python.exe -m pytest -s -q } finally { Remove-Item Env:JOBINTEL_INTEGRATION }
+try { .\.venv\Scripts\python.exe -m pytest -s -q } finally { Remove-Item Env:JOBINTEL_INTEGRATION, Env:JOBINTEL_API_INTEGRATION }
 ```
 
 ## Limits and roadmap
@@ -278,4 +359,4 @@ try { .\.venv\Scripts\python.exe -m pytest -s -q } finally { Remove-Item Env:JOB
 - Interrupted downloads remain in `.partial-` folders for inspection. Retries restart at page one. Raw data and logs accumulate locally.
 - Views read current data at query time. Daily trends group observed posting dates. The pipeline does not verify whether vacancies remain open.
 - Windows PostgreSQL recovered from crashes during development. A single-thread dbt retry succeeded, but the cause remains unresolved.
-- **Next planned phase** — expose analytics through FastAPI and build a React dashboard.
+- The local API uses up to five PostgreSQL connections per worker. Production traffic capacity and deployment remain unverified.
