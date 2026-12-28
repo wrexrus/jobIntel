@@ -3,7 +3,8 @@ DO $$
 DECLARE
     mart text;
     allowed text[] := ARRAY['mart_market_overview','mart_skill_demand',
-        'mart_skill_combinations','mart_company_hiring','mart_location_demand','mart_job_trends'];
+        'mart_skill_combinations','mart_company_hiring','mart_location_demand','mart_job_trends',
+        'mart_job_search'];
 BEGIN
     IF current_database() <> 'jobintel' OR current_user <> 'jobintel_api'
        OR NOT has_database_privilege('jobintel','CONNECT')
@@ -30,6 +31,13 @@ BEGIN
     FOREACH mart IN ARRAY allowed LOOP
         EXECUTE format('SELECT * FROM analytics.%I LIMIT 1', mart);
     END LOOP;
+    IF (SELECT array_agg(attname::text ORDER BY attnum)
+        FROM pg_attribute WHERE attrelid='analytics.mart_job_search'::regclass
+        AND attnum > 0 AND NOT attisdropped) IS DISTINCT FROM
+        ARRAY['job_id','job_title','company_name','location','posted_date',
+              'is_remote','is_duplicate','skills','description_preview'] THEN
+        RAISE EXCEPTION 'Unexpected job search columns';
+    END IF;
     FOREACH mart IN ARRAY ARRAY['ingestion.jobs','processed.jobs',
                                 'analytics.stg_jobs','analytics.int_job_skills'] LOOP
         BEGIN

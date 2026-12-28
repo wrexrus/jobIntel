@@ -1,2 +1,4 @@
 -r requirements.txt
+-r requirements-api.txt
+httpx2==2.18.2
 pytest

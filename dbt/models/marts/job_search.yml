@@ -1,0 +1,32 @@
+version: 2
+
+models:
+  - name: mart_job_search
+    description: One search result per collected posting, including potential duplicates and older listings.
+    columns:
+      - name: job_id
+        description: Stable posting identifier for deterministic pagination.
+        data_tests: [unique, not_null]
+      - name: job_title
+        description: Standardized job title.
+        data_tests: [not_null]
+      - name: company_name
+        description: Employer name.
+        data_tests: [not_null]
+      - name: location
+        description: Standardized location or null when unknown.
+      - name: posted_date
+        description: UTC posting date.
+        data_tests: [not_null]
+      - name: is_remote
+        description: Remote flag supplied by the source.
+        data_tests: [not_null]
+      - name: is_duplicate
+        description: True for additional members of a matching content group.
+        data_tests: [not_null]
+      - name: skills
+        description: Alphabetically ordered recognized skills or an empty text array.
+        data_tests: [not_null]
+      - name: description_preview
+        description: First 240 characters of the cleaned description.
+        data_tests: [not_null]

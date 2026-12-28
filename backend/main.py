@@ -7,7 +7,7 @@ from fastapi import FastAPI
 from fastapi.concurrency import run_in_threadpool
 
 from backend.database import create_pool
-from backend.routes import health
+from backend.routes import companies, health, locations, overview, skill_combinations, skills, trends
 
 
 @asynccontextmanager
@@ -29,3 +29,9 @@ app = FastAPI(
     description="HTTP API for JobIntel job market analytics.",
 )
 app.include_router(health.router, prefix="/api/v1")
+app.include_router(overview.router, prefix="/api/v1")
+app.include_router(skills.router, prefix="/api/v1")
+app.include_router(skill_combinations.router, prefix="/api/v1")
+app.include_router(companies.router, prefix="/api/v1")
+app.include_router(locations.router, prefix="/api/v1")
+app.include_router(trends.router, prefix="/api/v1")

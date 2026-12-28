@@ -1,11 +1,12 @@
 """Read-only PostgreSQL pool for JobIntel API requests."""
 
+import logging
 from collections.abc import Iterator
 from pathlib import Path
 
 from dotenv import dotenv_values
-from fastapi import Request
-from psycopg import Connection
+from fastapi import HTTPException, Request
+from psycopg import Connection, Error
 from psycopg_pool import ConnectionPool
 
 
@@ -39,5 +40,9 @@ def create_pool() -> ConnectionPool:
 
 def get_connection(request: Request) -> Iterator[Connection]:
     """Return the connection to the pool even when a request fails."""
-    with request.app.state.pool.connection() as connection:
-        yield connection
+    try:
+        with request.app.state.pool.connection() as connection:
+            yield connection
+    except Error as exc:
+        logging.getLogger(__name__).warning("Analytics request failed (%s)", type(exc).__name__)
+        raise HTTPException(status_code=503, detail="Analytics unavailable") from None
