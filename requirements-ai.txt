@@ -1,0 +1,4 @@
+fastembed==0.10.0
+qdrant-client==1.21.0
+psycopg[binary]==3.3.11
+python-dotenv==1.2.5

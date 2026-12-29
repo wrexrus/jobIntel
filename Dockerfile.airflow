@@ -10,3 +10,8 @@ RUN git --version \
     && python -m venv /home/airflow/dbt-venv \
     && /home/airflow/dbt-venv/bin/python -m pip install --no-cache-dir -r /tmp/requirements-dbt.txt \
     && /home/airflow/dbt-venv/bin/python -m pip check
+
+COPY requirements-ai.txt /tmp/requirements-ai.txt
+RUN python -m venv /home/airflow/ai-venv \
+    && /home/airflow/ai-venv/bin/python -m pip install --no-cache-dir -r /tmp/requirements-ai.txt \
+    && /home/airflow/ai-venv/bin/python -m pip check

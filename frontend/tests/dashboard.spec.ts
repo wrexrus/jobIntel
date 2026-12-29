@@ -19,7 +19,7 @@ test.beforeEach(async ({page}) => {
     const empty = q.get("search") === "missing"
     const job = {job_id:n,job_title:"Engineer " + n,company_name:"Demo",location:"Berlin",
       posted_date:"2026-12-01",skills:["C++","Python"],is_remote:true,description_preview:"Build data products."}
-    const json = name === "jobs" ? {
+    const json = name === "assistant" ? {answer:"Learn Python.",sources:[job]} : name === "jobs" ? {
       items: empty ? [] : [job], page:n, total_jobs:empty ? 0 : 21, total_pages:empty ? 0 : 2,
       has_next:!empty && n === 1,has_previous:n > 1,
     } : reports[name as keyof typeof reports]
@@ -33,7 +33,7 @@ const click = (page: Page, name: string) => page.getByRole("button",{name,exact:
 for (const width of [320,390,768,1024,1440]) {
   test("dashboard fits " + width + "px", async ({page}) => {
     await page.setViewportSize({width,height:850})
-    for (const [name,selector] of [["Market overview",".recharts-surface"],["Job search","article"],["Skill combinations",".pair"]]) {
+    for (const [name,selector] of [["Market overview",".recharts-surface"],["Job search","article"],["Skill combinations",".pair"],["Career assistant","textarea"]]) {
       await click(page,name)
       await expect(page.locator(selector).first()).toBeVisible()
       expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(width)
@@ -100,3 +100,33 @@ test("failed request can be retried", async ({page}) => {
   await click(page,"Try again")
   await expect(page.getByText("Engineer 1")).toBeVisible()
 })
+
+test("assistant shows evidence and clears it", async ({page}) => {
+  await click(page,"Career assistant")
+  await expect(page.getByRole("button",{name:"Ask",exact:true})).toBeDisabled()
+  await click(page,"Which jobs mention Python and SQL?")
+  await click(page,"Ask")
+  await expect(page.getByText("Learn Python.")).toBeVisible()
+  await expect(page.locator(".reply article")).toContainText("Demo")
+  await click(page,"Clear")
+  await expect(page.locator(".reply")).toHaveCount(0)
+})
+
+for (const status of [429,503]) {
+  test("assistant recovers after HTTP " + status, async ({page}) => {
+    await click(page,"Career assistant")
+    await expect(page.getByRole("combobox")).toHaveCount(0)
+    await click(page,"Which jobs mention Python and SQL?")
+    const message = status === 429 ? "Groq quota reached." : "Groq timed out."
+    await page.route("**/api/v1/assistant", route => route.fulfill({
+      status, json:{error:{message}}, headers:{"Access-Control-Allow-Origin":"*"}
+    }), {times:1})
+    await click(page,"Ask")
+    await expect(page.getByRole("alert")).toHaveText(message)
+    await expect(page.locator(".reply")).toHaveCount(0)
+    await expect(page.getByLabel("Your question")).toHaveValue("Which jobs mention Python and SQL?")
+    await click(page,"Ask")
+    await expect(page.getByText("Learn Python.")).toBeVisible()
+    await expect(page.getByRole("alert")).toHaveCount(0)
+  })
+}

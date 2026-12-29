@@ -6,7 +6,8 @@
     "dev": "vite --host 127.0.0.1 --port 5173 --strictPort",
     "build": "tsc --noEmit && vite build",
     "test": "playwright test",
-    "pretest": "npm run build"
+    "pretest": "npm run build",
+    "test:docker": "node tests/docker-smoke.mjs"
   },
   "dependencies": {
     "lucide-react": "^1.96.0",

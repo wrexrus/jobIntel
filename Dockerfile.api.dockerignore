@@ -1,0 +1,11 @@
+**
+!requirements-api.txt
+!backend/
+backend/**
+!backend/*.py
+!backend/routes/
+!backend/routes/*.py
+
+!processing/
+processing/**
+!processing/skills.py

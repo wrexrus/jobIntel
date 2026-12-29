@@ -107,3 +107,49 @@ article p {max-width:92ch}
   .pair {font-size:13px;gap:5px}
   .actions button,.pager button {min-height:44px}
 }
+.modes {width:fit-content;margin-bottom:16px}
+.meaning {grid-template-columns:minmax(0,1fr) auto;align-items:end;margin-bottom:12px}
+.meaning button {min-height:41px}
+@media(max-width:600px) {
+  .modes {width:100%}
+  .meaning {grid-template-columns:minmax(0,1fr)}
+}
+.resume h2 {display:flex;align-items:center;gap:8px}
+.resume form {grid-template-columns:minmax(0,1fr) auto}
+.resume small,.resume [role=status] {margin-top:15px}
+.resume input {height:auto;min-width:0}
+.suggestions {margin:22px 0 4px}
+@media(max-width:1060px) {
+  nav {order:3;width:100%}
+  nav button {flex:1;justify-content:center}
+}
+@media(max-width:650px) {
+  nav {display:grid;grid-template-columns:repeat(2,minmax(0,1fr))}
+  nav button {flex-direction:row}
+  .resume form {grid-template-columns:minmax(0,1fr)}
+}
+.practice {padding:0;list-style:none;display:grid;gap:12px;grid-template-columns:repeat(auto-fit,minmax(min(290px,100%),1fr))}
+.practice li {border:1px solid #d4e7e6;padding:16px;border-radius:12px;background:#f5faf9;overflow-wrap:anywhere}
+.practice b {font-size:17px;color:#085f56}
+.practice p {margin:8px 0 14px}
+.job-links {display:flex;align-items:center;flex-wrap:wrap;gap:6px;font-size:13px}
+.job-links a {display:grid;place-items:center;width:30px;height:30px;border:1px solid #aacbc6;background:white;color:#075e56;border-radius:7px;font-weight:600}
+.job-links a:hover {background:#d8f4ec}
+.tag.gap {background:#fff0d9;color:#834511}
+article:target {scroll-margin-top:20px;outline:2px solid #078779;outline-offset:6px;border-radius:4px}
+.assistant h2,.examples {display:flex;align-items:center;gap:10px;flex-wrap:wrap}
+.examples {margin-bottom:18px}
+.examples button {background:#edf8f6;color:#075e56;font-size:13px;text-align:left}
+.examples button:hover {background:#d4f3ed}
+.assistant form {display:block}
+.assistant textarea {display:block;width:100%;margin:7px 0 12px;font:400 16px/1.5 "Segoe UI",sans-serif;padding:12px;border:1px solid #aec4c9;border-radius:9px;resize:vertical}
+.reply {overflow-wrap:anywhere}
+.reply > p {white-space:pre-line;color:#21434e;margin:12px 0 24px;line-height:1.7}
+.assistant [role] {margin:16px 0 0}
+@media(max-width:1250px) {
+ nav {order:3;width:100%}
+ nav button {flex:1;justify-content:center}
+}
+@media(max-width:650px) {
+ nav button:last-child {grid-column:1/-1}
+}

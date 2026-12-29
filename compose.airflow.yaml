@@ -88,6 +88,8 @@ services:
       - airflow-config:/opt/airflow/config
       - ./ingestion:/opt/jobintel/ingestion:ro
       - ./database:/opt/jobintel/database:ro
+      - ./semantic:/opt/jobintel/semantic:ro
+      - ./data/semantic:/opt/jobintel/data/semantic
       - ./processing:/opt/jobintel/processing:ro
       - ./dbt:/opt/jobintel/dbt:ro
       - ./.env:/opt/jobintel/.env:ro

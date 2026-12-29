@@ -9,7 +9,7 @@ Read-only endpoints under `/api/v1`. Try **GET /jobs** with `skill=Python` and
   These groups may combine distinct vacancies.
 * Demand percentages use all postings in the selected mode, including those
   without recognized skills. Filtering pairs does not change the denominator.
-* Text searches are literal, case-insensitive substrings. Skills match an exact
+* Keyword searches are literal, case-insensitive substrings. Skills match an exact
   canonical name. Combine filters to narrow results.
 * No matches return HTTP 200 with an empty list or empty job page.
 * Read errors via `error.code` and `error.message`. For example, reversed dates

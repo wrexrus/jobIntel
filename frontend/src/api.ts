@@ -1,4 +1,4 @@
-const base = "http://127.0.0.1:8000/api/v1"
+export const base = import.meta.env.VITE_API_BASE || "http://127.0.0.1:8000/api/v1"
 
 type Overview = Record<`${"total" | "deduplicated"}_${"jobs" | "companies" | "skills"}`, number>
 export type Trend = { posted_date: string; jobs: number }

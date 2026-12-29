@@ -33,6 +33,7 @@ def test_preview(api):
     query, params = cursor.execute.call_args.args
     query = query.as_string()
     assert 'ORDER BY "posted_date" DESC, job_id DESC' in query
+    assert "description_preview" not in query.split("LIMIT %(limit)s")[0]
     assert "analytics.mart_job_search" in query and "clean_description" not in query
     assert params["limit"] == 20 and params["remote"] is None and not params["deduplicated"]
 

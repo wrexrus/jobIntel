@@ -70,11 +70,15 @@ def search_jobs(
     }
     with conn.cursor(row_factory=dict_row) as cursor:
         cursor.execute("SET LOCAL statement_timeout = '5s'")
-        # Count and slice the same snapshot, even when the requested page is empty.
+        # Keep large previews out of the count and sort. When filtering on skill,
+        # carry the aggregated skills forward so we only compute them once.
+        skill_filter = sql.SQL("""
+              AND EXISTS (
+                  SELECT 1 FROM unnest(skills) AS s(name) WHERE lower(s.name) = lower(%(skill)s)
+              )""") if skill else sql.SQL("")
         query = sql.SQL("""
           WITH matches AS (
-            SELECT job_id, job_title, company_name, location, posted_date,
-                   is_remote, is_duplicate, skills, description_preview
+            SELECT job_id, {key} {extra}
             FROM analytics.mart_job_search
             WHERE (%(search)s::text IS NULL
                    OR strpos(lower(job_title), lower(%(search)s)) > 0
@@ -82,24 +86,31 @@ def search_jobs(
               AND (%(title)s::text IS NULL OR strpos(lower(job_title), lower(%(title)s)) > 0)
               AND (%(company)s::text IS NULL OR strpos(lower(company_name), lower(%(company)s)) > 0)
               AND (%(location)s::text IS NULL OR strpos(lower(location), lower(%(location)s)) > 0)
-              AND (%(skill)s::text IS NULL OR EXISTS (
-                  SELECT 1 FROM unnest(skills) AS s(name) WHERE lower(s.name) = lower(%(skill)s)
-              ))
+              {skill_filter}
               AND (%(remote)s::boolean IS NULL OR is_remote = %(remote)s)
               AND (%(start)s::date IS NULL OR posted_date >= %(start)s)
               AND (%(end)s::date IS NULL OR posted_date <= %(end)s)
               AND (NOT %(deduplicated)s OR NOT is_duplicate)
+          ), selected AS MATERIALIZED (
+            SELECT * FROM matches
+            ORDER BY {key} {direction}, job_id {direction}
+            LIMIT %(limit)s OFFSET %(offset)s
           )
-          SELECT count(*) AS total_jobs, (
-              SELECT json_agg(result)
-              FROM (
-                  SELECT * FROM matches
-                  ORDER BY {key} {direction}, job_id {direction}
-                  LIMIT %(limit)s OFFSET %(offset)s
-              ) AS result
-          ) AS items
-          FROM matches
+          SELECT (SELECT count(*) FROM matches) AS total_jobs,
+                 json_agg(result ORDER BY result.{key} {direction}, result.job_id {direction}) AS items
+          FROM (
+            SELECT j.job_id, j.job_title, j.company_name, j.location, j.posted_date,
+                   j.is_remote, j.is_duplicate, {skill_source}.skills, j.description_preview
+            FROM selected s
+            CROSS JOIN LATERAL (
+              SELECT * FROM analytics.mart_job_search
+              WHERE job_id = s.job_id LIMIT 1
+            ) j
+          ) result
         """).format(
+            extra=sql.SQL(", skills" if skill else ""),
+            skill_source=sql.SQL("s" if skill else "j"),
+            skill_filter=skill_filter,
             key=sql.Identifier(sort_by),
             direction=sql.SQL("ASC") if order == "asc" else sql.SQL("DESC"),
         )

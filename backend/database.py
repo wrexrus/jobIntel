@@ -1,6 +1,7 @@
 """Read-only PostgreSQL pool for JobIntel API requests."""
 
 import logging
+import os
 from collections.abc import Iterator
 from pathlib import Path
 
@@ -23,7 +24,7 @@ def create_pool() -> ConnectionPool:
         raise RuntimeError("Expected the jobintel_api role on jobintel")
     return ConnectionPool(
         kwargs={
-            "host": config["DB_HOST"],
+            "host": os.getenv("JOBINTEL_API_HOST") or config["DB_HOST"],
             "port": config["DB_PORT"],
             "dbname": config["DB_NAME"],
             "user": config["DB_USER"],

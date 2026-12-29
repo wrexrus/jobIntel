@@ -4,3 +4,5 @@ uvicorn==0.58.0
 psycopg[binary]==3.3.11
 psycopg-pool==3.3.4
 python-dotenv==1.2.4
+fastembed==0.10.0
+pypdf==7.4.2

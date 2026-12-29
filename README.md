@@ -1,10 +1,128 @@
 # JobIntel
 
-JobIntel turns [Arbeitnow](https://www.arbeitnow.com/blog/job-board-api) listings into searchable PostgreSQL tables. One command saves the source pages, tracks changes to each posting, cleans the latest descriptions and links jobs to the skills they mention.
+JobIntel turns [Arbeitnow](https://www.arbeitnow.com/blog/job-board-api) listings into a searchable job market dashboard. Explore hiring trends, compare employers and locations, and see which skills appear together.
 
-**Phase 6 · FastAPI and React** — Airflow schedules collection, processing, verification and a dbt build. A fresh installation starts paused.
+**Local deployment** · [Setup guide](#local-deployment) · [Run the dashboard](#run-the-dashboard-with-docker-compose) · [API reference](#api-reference) · [Tests](#tests)
 
-The December 27, 2026 snapshot covers **4,836 postings** from 1,563 companies across ten collections. JobIntel stored 14,626 observations. Counting one representative per matching content group gives 4,735 postings. Both figures cover all collected listings, including older ones.
+On December 29, 2026 the local dashboard showed **5,611 postings** from 1,750 companies, 5,476 distinct content groups and 76 recognized skills. PostgreSQL held 19,045 observations. Counts include older postings.
+
+## How a posting reaches the dashboard
+
+1. Once enabled, Airflow runs at 9 AM IST. Python saves raw pages, updates each job and records each observation in PostgreSQL. Fresh installations start paused.
+2. Python cleans and groups postings, extracts skills and checks data integrity. dbt builds and tests six reporting views and one job search view.
+3. After dbt succeeds, Airflow syncs one representative per job group to local Qdrant. It publishes a validated vector snapshot for the API.
+4. React sends filters through Nginx to FastAPI. FastAPI validates them, queries the views with a read-only account and returns JSON. React displays charts or one page of jobs.
+
+For example, the earlier December 27 snapshot contained 830 postings mentioning Python. Selecting **Deduplicated** reduced that to 819 matching content groups. The dashboard changes how it counts, leaving the stored postings and their history intact.
+
+## Phase 8 verification
+
+The December 29 scheduled run started late after Airflow restarted. All six tasks succeeded on their first attempt. The published snapshot contained one finite 384-dimensional vector for each of the 5,476 PostgreSQL group representatives. Dashboard counts matched PostgreSQL.
+
+Local checks passed for 80 dbt tests, 360 offline Python tests, nine read-only API integration tests, eight semantic checks and 13 browser tests. The live dashboard test covered search, a synthetic PDF and skill suggestions. Assistant checks used simulated provider responses and the live local salary guard. This verification used the existing installation and skipped external generation and the eight isolated ingestion database tests.
+
+## Phase 7 retrospective
+
+JobIntel now supports semantic search, resume matching, skill gap analysis and a career assistant. Each feature uses the same job data in a different way.
+
+| Interview question | Design decision and lesson |
+| --- | --- |
+| Why combine keywords with embeddings? | Similarity retrieved unrelated roles for a network security query. Title and skill matches improved the ranking. Limiting the title boost kept longer titles from dominating. |
+| How do incremental updates work? | Compare a hash of the standardized title and first 90 cleaned words for each indexed job ID. Embed only new or changed inputs. Update employer metadata separately and remove stale IDs. |
+| Why export vectors from Qdrant? | Local Qdrant permits one process at a time. A validated NumPy snapshot lets FastAPI keep reading while Airflow updates the index. Each search still scans the snapshot. |
+| What does a skill gap mean? | A matched posting mentions a skill the parser did not find in the PDF. The applicant may already know it. Scanned PDFs need OCR. |
+| How does retrieval-augmented generation (RAG) reduce errors? | FastAPI retrieves job previews before the language model writes the answer. Source checks reject unknown references. A valid citation can still accompany a mistaken claim. |
+
+During Phase 7 verification, the scheduled run embedded 351 new and two changed groups, removed 18 stale IDs and published 5,068 vectors. The next run generated zero new vectors. All six Airflow tasks succeeded in both runs. The live browser test checked four cited records against the job search API. These checks establish correct data flow. Broader relevance evaluation remains open.
+
+## Local deployment
+
+Run JobIntel on one Windows machine with Python 3.12, PostgreSQL 18 and psql, Git and Docker Desktop in Linux container mode. Use PowerShell from the repository root after cloning. The dashboard and Airflow bind to loopback. This deployment needs no cloud account, public endpoint or paid model. Internet access is needed for downloads, job collection and optional Groq requests.
+
+### First installation
+
+Follow these steps in order. Stop on the first failure. Skip database creation on an existing installation.
+
+1. Complete [Quick start](#quick-start) and [PostgreSQL setup](#first-time-postgresql-setup). Keep the five local credential files private. Never commit them or the Airflow passwords file.
+2. [Run the manual pipeline](#run-manually) once to populate the database. Then [set up dbt](#set-up-dbt) and run the build to create the reporting views. Generating dbt docs is optional.
+3. Run the two [API role setup commands](#run-the-api-locally) to create the read-only login and save its settings. Docker runs FastAPI, so skip the standalone Uvicorn command.
+4. Follow [semantic setup](semantic/README.md) through the first `--sync`. This creates the model cache and vector snapshot. Skip the optional comparison. For assistant answers, [configure Groq Free](#career-assistant) only after checking the unbilled account settings. Otherwise leave the key unset.
+5. [Start the dashboard](#run-the-dashboard-with-docker-compose). Check [readiness](http://127.0.0.1:8090/api/v1/ready) for `ready` and open [JobIntel](http://127.0.0.1:8090/).
+6. [Initialize Airflow](#start-airflow-locally) and enable `jobintel_pipeline` for daily refreshes. Leave it paused for a static demo. Enabling or resuming the scheduler can start an overdue run and update the database.
+
+### Restart an existing installation
+
+Start Windows PostgreSQL and Docker Desktop. Keep the same project directory and Compose project name so the original volumes are reused.
+
+```powershell
+$af = @('--env-file', '.airflow.env', '-f', 'compose.yaml', '-f', 'compose.airflow.yaml')
+docker compose @af config --quiet
+docker compose @af up -d --wait web
+# Include the next line for automatic refreshes
+docker compose @af up -d airflow-db airflow-api airflow-dag-processor airflow-scheduler
+docker compose @af ps -a
+```
+
+Expect healthy web, API, metadata database and Airflow API containers. The initializer exits successfully. Check the scheduler and DAG processor at [Airflow health](http://127.0.0.1:8080/api/v2/monitor/health). The triggerer is absent by design because these six tasks use no deferred operators. Check the latest run in [Airflow](http://127.0.0.1:8080/) before testing data. Wait for all six tasks to succeed.
+
+### Verify and stop
+
+Install Node.js with npm and Edge for the browser checks. Run after the refresh finishes. The commands below use the existing local data and make no Groq requests.
+
+```powershell
+npm.cmd --prefix frontend ci
+.\.venv\Scripts\python.exe scripts/check_quality.py --live
+docker compose -p jobintel-dbt run --rm --no-deps dbt test --threads 1
+npm.cmd --prefix frontend run test:docker
+```
+
+If readiness fails, check PostgreSQL, `.api.env` and the seven views. If keyword search works but semantic search fails, check `sync_embeddings` and `data/semantic/vectors.npz`. Avoid manual sync during an Airflow run. If only the assistant fails, check its private key and quota.
+
+To stop after active tasks finish, use the same PowerShell session and run `docker compose @af stop web api airflow-scheduler airflow-dag-processor airflow-api airflow-db`. Keep the volumes, host database, raw snapshots and private configuration for restart. Back up PostgreSQL and the Airflow metadata volume before migrating machines. Keep `.env`, `.api.env`, `.dbt.env`, `.airflow.env` and `.jobintel-secrets/groq.key` out of shared archives.
+
+## Career assistant
+
+After [setting up semantic search](#semantic-search), configure Groq Free for the career assistant. Use a separate unbilled Free organization with no payment method and Zero Data Retention enabled. The setup prompt saves the key in plaintext in the Git-ignored `.jobintel-secrets/groq.key`. Keep this folder private. Compose mounts it read-only into the API. The browser never receives the key.
+
+```powershell
+.\.venv\Scripts\python.exe -I backend/setup_groq.py
+docker compose up --build -d --wait web
+```
+
+Open **Career assistant** in [JobIntel](http://127.0.0.1:8090/). The question and public fields from up to four postings go to GPT-OSS 20B. Do not include personal data. Resume files, vectors and raw job descriptions stay local. Skill mentions do not establish mandatory requirements. Check generated answers against the supporting postings.
+
+`POST /api/v1/assistant` accepts `{"question":"Which jobs mention Python and SQL?","provider":"groq"}`. The provider field is optional. Only Groq is supported. Other provider names return 422 before retrieval. Answers include sources, provider and model. Unsupported answers have no sources or model attribution. Missing credentials and provider failures return 503. Quota exhaustion returns 429. No automatic retries or provider switches occur. After an outage or quota reset, submit the question again. Search, resume matching and analytics remain independent of the generator.
+
+The local guard allows four Groq attempts per rolling minute and 80 per rolling day per API process. Counters reset on restart. Provider quotas still apply. The guard cannot enforce an account's billing tier. Keep the API on loopback.
+
+Run `node frontend/tests/assistant-smoke.mjs` for one live Groq question using Edge, frontend dependencies and a populated dashboard.
+
+## Resume matching
+
+Open **Resume match** in the [local dashboard](http://127.0.0.1:8090/). Choose a PDF with selectable text and click **Match jobs**. The results include recognized skills, shared skills and up to ten ranked posting previews. Clear resets the selection and results. These are suggestions from collected postings, including older listings.
+
+**What to learn next** ranks up to five skills by the number of matched postings mentioning each skill absent from the extracted resume list. Follow the numbered links to see those jobs and try the suggested exercise. Each posting counts once per skill. Ties follow first appearance in the ranked results. A gap can reflect different wording, an optional qualification or a parsing limitation.
+
+Each result includes `shared_skills` and `missing_skills`. The response also includes `recommendations` with the skill, supporting job IDs and practice exercise. MiniLM selects the shortlist. Local rules compare skill labels and choose exercises.
+
+The endpoint `POST /api/v1/jobs/resume` accepts raw `application/pdf` bytes, up to 5 MiB, 10 pages and 4,000 words. It requires the semantic snapshot described below. Image-only documents and encrypted PDFs are unsupported. The application processes the file locally without saving it to the database or index. Keep this unauthenticated service on loopback.
+
+## Semantic search
+
+Follow the [local index setup](semantic/README.md) before starting the Docker dashboard. Choose **Job search → Semantic search** and describe the work. The browser requests up to ten ranked previews. Try [a network security search](http://127.0.0.1:8090/api/v1/jobs/semantic?q=protecting%20networks%20from%20cyber%20threats).
+
+`GET /api/v1/jobs/semantic` accepts `q` (1–300 characters, nonblank) and `limit` (1–50, default 10). It returns one ranked page. The count describes the returned results. FastAPI scores the exported MiniLM vectors and boosts overlapping title and skill terms from the read-only job view. Only indexed representatives still present in the view qualify. Keyword filters and pagination stay in the original search mode.
+
+Airflow refreshes the index after a successful dbt build. For manual processing outside Airflow, rerun `--sync`. The live Docker browser test requires this snapshot. Use generic search phrases because URLs can appear in server logs.
+
+## Phase 6 retrospective
+
+| Design question | What we learned |
+| --- | --- |
+| Why use FastAPI when dbt already computes the reports? | dbt defines the metrics. FastAPI validates browser requests, applies filters and keeps database credentials on the server. |
+| Can the service respond while reports are unavailable? | Yes. The health check tests the process. Readiness also checks database access to all seven views. Compose waits for readiness. |
+| What keeps search results predictable? | Job ID breaks sort ties. A new filter resets the page. Concurrent refreshes can still move results between pages. |
+| Why did a browser hide a server error? | The fallback error handler needed the correct CORS headers. Tests now cover allowed and denied origins, including failures. Docker serves the UI and API through one origin. |
 
 ## Quick start
 
@@ -34,7 +152,7 @@ psql -X -h localhost -U postgres -d jobintel -f database/setup_api.sql
 Start the API from the repository root. For an API-only environment, install [requirements-api.txt](requirements-api.txt) first.
 
 ```powershell
-.\.venv\Scripts\python.exe -m uvicorn backend.main:app --host 127.0.0.1 --port 8000
+.\.venv\Scripts\python.exe -m uvicorn backend.main:app --no-access-log --host 127.0.0.1 --port 8000
 ```
 
 Open [Swagger UI](http://127.0.0.1:8000/docs), [ReDoc](http://127.0.0.1:8000/redoc) or the [OpenAPI JSON](http://127.0.0.1:8000/openapi.json). Swagger examples are illustrative. Use **Try it out** for live results.
@@ -45,6 +163,7 @@ All routes use GET under `http://127.0.0.1:8000/api/v1`. Each link is a runnable
 
 | Route | Result and options |
 | --- | --- |
+| [metrics](http://127.0.0.1:8000/api/v1/metrics) | Per-worker request counts, latency and database pool health. |
 | [health](http://127.0.0.1:8000/api/v1/health) | Returns `ok` when the web process responds. |
 | [ready](http://127.0.0.1:8000/api/v1/ready) | Checks database connectivity and access to all seven marts. Data freshness is separate. |
 | [overview](http://127.0.0.1:8000/api/v1/overview) | Counts of postings, companies and recognized skills in both counting modes. |
@@ -78,11 +197,32 @@ $page.items | Select-Object job_title,company_name,posted_date
 | 404 / 405 | NOT_FOUND, METHOD_NOT_ALLOWED | Check the path and use GET. |
 | 422 | VALIDATION_ERROR, INVALID_DATE_RANGE, INVALID_JOB_RANGE, CONFLICTING_PAGE_SIZE | Correct the parameters. |
 | 500 | INTERNAL_ERROR | Check server logs. |
+| 503 | SEMANTIC_UNAVAILABLE | Check the local model cache and rerun semantic sync. |
 | 503 | NOT_READY, ANALYTICS_UNAVAILABLE | Check PostgreSQL, grants and pool capacity. |
 
-**Browser access.** CORS permits GET from `http://localhost:5173` and `http://127.0.0.1:5173` without credentials. Other origins cannot read responses through browser JavaScript. The API has no authentication. Keep it on loopback. CORS does not restrict non-browser clients.
+**Browser access.** CORS permits GET and POST from `http://localhost:5173` and `http://127.0.0.1:5173` without credentials. Other origins cannot read responses through browser JavaScript. The API has no authentication. Keep it on loopback. CORS does not restrict non-browser clients.
 
-## Run the React dashboard
+## Run the dashboard with Docker Compose
+
+Start Docker Desktop and the existing host PostgreSQL service. Set up the reporting views and the read-only API role and `.api.env` as described above. From the repository root run
+
+```powershell
+docker compose up --build -d --wait web
+```
+
+Open [JobIntel](http://127.0.0.1:8090/) or [API docs](http://127.0.0.1:8090/docs). Nginx serves the compiled React app and forwards API requests to FastAPI. The API connects to host PostgreSQL through `host.docker.internal`. Only Nginx publishes a port. No local Node or Python server is required.
+
+Target `web` explicitly. Starting the entire Compose project also runs ingestion. Airflow uses a separate Compose file. Leave its containers in place if Compose reports orphans.
+
+```powershell
+docker compose --profile dashboard ps
+docker compose logs --tail 30 api web
+# Optional live check with Node, installed frontend dependencies, Edge and populated reports
+npm.cmd --prefix frontend run test:docker
+docker compose stop web api
+```
+
+## Run the React dashboard locally
 
 Keep FastAPI running at `http://127.0.0.1:8000`. With Node.js and npm installed, open a second PowerShell window at the repository root.
 
@@ -98,7 +238,7 @@ Run `npm.cmd run build` from `frontend` to check TypeScript and build the static
 
 ## How automation works
 
-The [JobIntel DAG](airflow/dags/jobintel.py) defines five tasks. Airflow runs each task only after its predecessor succeeds.
+The [JobIntel DAG](airflow/dags/jobintel.py) defines six tasks. Airflow runs each task only after its predecessor succeeds.
 
 ```mermaid
 flowchart LR
@@ -107,6 +247,7 @@ flowchart LR
     C --> D[process_jobs]
     D --> E[verify_data]
     E --> F[dbt_build]
+    F --> G[sync_embeddings]
 ```
 
 | Task | Result |
@@ -116,10 +257,13 @@ flowchart LR
 | `process_jobs` | Clean current postings, extract skills and commit verified results. |
 | [`verify_data`](database/verify_processed.py) | Read the committed data in a fresh transaction and compare it with expected job fields and skill links. |
 | `dbt_build` | Build 13 PostgreSQL views and run 80 data tests using one dbt thread. |
+| `sync_embeddings` | Compare processed job groups with Qdrant, embed new or changed inputs, remove stale IDs and publish the validated search snapshot. |
 
-Only one DAG run can be active. Catchup is disabled, although enabling the DAG can start the most recent eligible time slot immediately. Tasks have a 15-minute timeout and up to three retries five minutes apart. The dbt command has a 14-minute limit. Recognized connection outages and timeouts can retry. Failed quality checks, SQL errors and unknown dbt failures stop immediately. Earlier commits and rebuilt views can remain visible after a failure.
+Only one DAG run can be active. Catchup is disabled, although enabling the DAG can start the most recent eligible time slot immediately. Tasks allow up to three retries five minutes apart. Embedding sync has a 45-minute timeout and the other tasks have 15 minutes. The dbt command has a 14-minute limit. Recognized connection outages and timeouts can retry. Failed quality checks, SQL errors and unknown dbt failures stop immediately. Earlier commits and rebuilt views can remain visible after a failure.
 
-**Verified on December 27, 2026.** All five tasks passed on their first attempt in a manual Airflow run. A separate simulated connection failure exercised the scheduler's retry path and released the downstream task on attempt two. The earlier scheduled run used four tasks.
+**Verified on December 28, 2026.** The scheduled and manual runs each passed all six tasks on attempt one. The first generated 353 embeddings and the next generated zero. All 5,068 snapshot IDs matched processed job groups.
+
+**Earlier verification on December 27, 2026.** All five tasks passed on their first attempt in a manual Airflow run. A separate simulated connection failure exercised the scheduler's retry path and released the downstream task on attempt two. The earlier scheduled run used four tasks.
 
 ## How to read the analytics
 
@@ -327,7 +471,7 @@ The [extractor](ingestion/extract.py) preserves the parsed response, including `
 
 ## Tests
 
-The quick start runs **312 offline cases** and skips 17 optional integration cases. The live DAG and recovery checks are separate from pytest.
+The quick start runs **360 offline cases** and skips 17 optional integration cases. The live DAG and recovery checks are separate from pytest.
 
 | Suite | Cases | Coverage |
 | --- | ---: | --- |
@@ -338,7 +482,7 @@ The quick start runs **312 offline cases** and skips 17 optional integration cas
 | [Locations and dates](tests/test_locations_dates.py) | 23 | Aliases, missing places and UTC boundaries |
 | [Skills](tests/test_skills.py) and [quality](tests/test_quality.py) | 34 | Skill aliases, missing fields and duplicate groups |
 | [Processing loader](tests/test_process.py) | 8 | Mapping, transaction safeguards and skill IDs |
-| [FastAPI](backend/main.py) | 138 | Route contracts, filters, pagination, errors, CORS and docs |
+| [FastAPI](backend/main.py) | 186 | Route contracts, filters, pagination, errors, CORS and docs |
 | [Live API integration](tests/test_api_integration.py) | 9 | Read-only views, concurrency, pool recovery and shutdown |
 | [Pipeline](tests/test_pipeline.py) | 5 | Stage order, exit codes and failures |
 
@@ -350,6 +494,19 @@ $env:JOBINTEL_INTEGRATION = '1'
 try { .\.venv\Scripts\python.exe -m pytest -s -q } finally { Remove-Item Env:JOBINTEL_INTEGRATION, Env:JOBINTEL_API_INTEGRATION }
 ```
 
+### Dashboard checks
+
+With Node.js and Edge installed, run these from the repository root. The first suite uses sample responses and checks the three reporting and search screens and the assistant at five widths from 320 to 1440 pixels. A separate Vite preview on port 5174 avoids conflicts with the development server.
+
+```powershell
+npm.cmd --prefix frontend ci
+npm.cmd --prefix frontend test
+# With the Docker dashboard running and populated reporting views
+npm.cmd --prefix frontend run test:docker
+```
+
+The live check compares the displayed counts with API responses and exercises search, skill pairs and a synthetic resume upload at desktop and mobile widths. The thirteen automated browser tests and live check are separate from pytest.
+
 ## Limits and roadmap
 
 - One source and a five-page cap give a sample of the market. A changed slug can make a repost look new.
@@ -360,3 +517,19 @@ try { .\.venv\Scripts\python.exe -m pytest -s -q } finally { Remove-Item Env:JOB
 - Views read current data at query time. Daily trends group observed posting dates. The pipeline does not verify whether vacancies remain open.
 - Windows PostgreSQL recovered from crashes during development. A single-thread dbt retry succeeded, but the cause remains unresolved.
 - The local API uses up to five PostgreSQL connections per worker. Production traffic capacity and deployment remain unverified.
+- The dashboard runs locally without user authentication. CORS only controls browser access across origins. Layout checks used Edge at simulated widths.
+- Semantic ranking uses English title and description excerpts. The scheduled index refresh scans all groups. Ranking quality varies across queries.
+
+## Local performance and monitoring
+
+Start the dashboard on port 8090. With the project's two Python environments, Docker Compose, frontend dependencies and Edge installed, run from the repository root.
+
+```powershell
+.\.venv\Scripts\python.exe scripts/check_quality.py --live
+.\.venv\Scripts\python.exe scripts/benchmark_api.py
+docker compose logs --tail 20 -f api
+```
+
+The quality command validates Compose, runs offline pytest and semantic checks, builds React and runs Playwright. The optional `--live` flag also checks readiness, a sample job and [local metrics](http://127.0.0.1:8090/api/v1/metrics). It exits on failure. The benchmark prints median milliseconds and a JSON fingerprint for each request after two warmups and seven measurements. Compare runs on the same data outside refreshes. Neither command calls Groq.
+
+Metrics reset on worker restart. Status counts cover the worker lifetime. P95 covers the latest 100 requests per route. Keep metrics local. Request events contain UTC time, route template, status and elapsed milliseconds. Compose rotates API and web logs at 5 MB with up to three files each.

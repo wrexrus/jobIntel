@@ -3,7 +3,7 @@ import { Search, ChevronLeft, ChevronRight } from "lucide-react"
 import { get } from "./api"
 
 type Pair = { skill_a_name: string; skill_b_name: string; jobs: number; demand_pct: number }
-type Job = {
+export type Job = {
   job_id: number; job_title: string; company_name: string; location: string | null
   posted_date: string; is_remote: boolean; skills: string[]; description_preview: string
 }
@@ -13,6 +13,7 @@ type Page = {
 }
 
 function Results({path, move}: {path: string; move: (page: number) => void}) {
+  const semantic = path.startsWith("/jobs/semantic?")
   const [data, setData] = useState<Page | Pair[]>()
   const [error, setError] = useState("")
   const [retry, setRetry] = useState(0)
@@ -22,7 +23,7 @@ function Results({path, move}: {path: string; move: (page: number) => void}) {
       if (!request.signal.aborted) setData(value)
     }).catch(err => {
       if (!request.signal.aborted) setError(err.message === "Check the filters and try again."
-        ? err.message : "Could not load results. Check the local API.")
+        ? err.message : semantic ? "Semantic search unavailable. Try keyword search." : "Could not load results. Check the local API.")
     })
     return () => request.abort()
   }, [path, retry])
@@ -44,10 +45,10 @@ function Results({path, move}: {path: string; move: (page: number) => void}) {
 
   return <>
     <div className="line">
-      <h2 role="status">{data.total_jobs.toLocaleString()} matching jobs</h2>
-      {data.total_pages > 0 && <small>Page {data.page} of {data.total_pages}</small>}
+      <h2 role="status">{data.total_jobs.toLocaleString()} {semantic ? "ranked results" : "matching jobs"}</h2>
+      {!semantic && data.total_pages > 0 && <small>Page {data.page} of {data.total_pages}</small>}
     </div>
-    {!data.items.length && <p>No jobs on this page. Try clearing filters or going back.</p>}
+    {!data.items.length && <p>No jobs on this page. Try another search.</p>}
     {data.items.map(job => <article key={job.job_id}>
       <div className="line"><h3>{job.job_title}</h3><time>{job.posted_date}</time></div>
       <b>{job.company_name}</b> &middot; {job.location || "Location unknown"}{job.is_remote && " / Remote"}
@@ -120,5 +121,27 @@ export function Explorer({jobs, unique, revision, page, setPage}: {page: number;
         document.getElementById("results")?.scrollIntoView()
       }}/>
     </section>
+  </>
+}
+
+
+export function SemanticSearch({revision}: {revision: number}) {
+  const [query, setQuery] = useState("")
+  return <>
+    <section className="filters">
+      <form className="meaning" onSubmit={event => {
+        event.preventDefault()
+        setQuery(String(new FormData(event.currentTarget).get("q")).trim())
+      }}>
+        <label>Describe the work you want
+          <input name="q" required pattern=".*\S.*" maxLength={300} placeholder="e.g. Protecting networks from cyber threats"/>
+        </label>
+        <button className="primary"><Search size={16}/>Find similar jobs</button>
+      </form>
+      <small>Up to 10 jobs ranked by meaning, title and skills from the latest indexed groups.</small>
+    </section>
+    {query && <section aria-live="polite">
+      <Results key={query + ":" + revision} path={"/jobs/semantic?" + new URLSearchParams({q:query})} move={() => {}}/>
+    </section>}
   </>
 }

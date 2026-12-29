@@ -29,3 +29,8 @@ frontend/.env*
 
 frontend/test-results/
 frontend/playwright-report/
+
+.venv-ai/
+data/semantic/
+
+.jobintel-secrets/

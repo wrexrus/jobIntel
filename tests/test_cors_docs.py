@@ -31,7 +31,7 @@ def test_vite_access(api, origin):
 
 
 @pytest.mark.parametrize("origin,method,status", [
-    (LOCAL, "GET", 200), (LOCAL, "POST", 400),
+    (LOCAL, "GET", 200), (LOCAL, "POST", 200),
     ("http://localhost:5174", "GET", 400), ("https://example.org", "GET", 400),
 ])
 def test_preflight(api, origin, method, status):
@@ -40,7 +40,7 @@ def test_preflight(api, origin, method, status):
         "Origin": origin, "Access-Control-Request-Method": method,
     })
     assert response.status_code == status
-    assert response.headers["access-control-allow-methods"] == "GET"
+    assert response.headers["access-control-allow-methods"] == "GET, POST"
 
 
 def test_other_origins_cannot_read_responses(api):
@@ -56,9 +56,9 @@ def test_documentation(api):
     for url in ("/docs", "/redoc"):
         assert client.get(url).status_code == 200
     paths = client.get("/openapi.json").json()["paths"]
-    assert len(paths) == 9
+    assert len(paths) == 13
     for methods in paths.values():
-        operation = methods["get"]
+        operation = next(iter(methods.values()))
         assert operation["description"]
         assert operation["responses"]["200"]["content"]["application/json"]["example"]
         for param in operation.get("parameters", []):

@@ -38,3 +38,50 @@ services:
       - type: bind
         source: ${JOBINTEL_LOG_DIR:-./logs}
         target: /app/logs
+
+  api:
+    logging: &dashboard-logging
+      driver: local
+      options:
+        max-size: "5m"
+        max-file: "3"
+    profiles: [dashboard]
+    build:
+      context: .
+      dockerfile: Dockerfile.api
+    environment:
+      JOBINTEL_API_HOST: host.docker.internal
+      HF_HUB_OFFLINE: "1"
+    volumes:
+      - ./data/semantic:/app/data/semantic:ro
+      - ./.jobintel-secrets:/app/.jobintel-secrets:ro
+      - type: bind
+        source: ./.api.env
+        target: /app/.api.env
+        read_only: true
+        bind:
+          create_host_path: false
+    healthcheck:
+      test: ["CMD", "python", "-c", "import urllib.request; urllib.request.urlopen('http://127.0.0.1:8000/api/v1/ready', timeout=8)"]
+      interval: 30s
+      start_interval: 3s
+      timeout: 10s
+      start_period: 20s
+      retries: 3
+
+  web:
+    logging: *dashboard-logging
+    profiles: [dashboard]
+    build: ./frontend
+    depends_on:
+      api:
+        condition: service_healthy
+    ports:
+      - "127.0.0.1:8090:8080"
+    healthcheck:
+      test: ["CMD", "wget", "-qO", "/dev/null", "http://127.0.0.1:8080/"]
+      interval: 30s
+      start_interval: 2s
+      start_period: 10s
+      timeout: 5s
+      retries: 3

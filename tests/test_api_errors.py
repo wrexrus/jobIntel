@@ -62,11 +62,14 @@ def test_unexpected_failure(api):
 def test_openapi_error_models(api):
     client, _ = api
     for path, methods in client.get("/openapi.json").json()["paths"].items():
-        responses = methods["get"]["responses"]
+        operation = next(iter(methods.values()))
+        responses = operation["responses"]
         expected = {"500"}
-        if not path.endswith("/health"):
+        if not path.endswith(("/health", "/metrics")):
             expected.add("503")
-        if methods["get"].get("parameters"):
+        if path.endswith("/resume"):
+            expected.update({"413", "415", "422"})
+        if operation.get("parameters") or operation.get("requestBody"):
             expected.add("422")
         for status in expected:
             schema = responses[status]["content"]["application/json"]["schema"]

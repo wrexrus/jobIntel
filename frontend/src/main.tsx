@@ -1,8 +1,10 @@
+import { Assistant } from "./Assistant"
+import { Resume } from "./Resume"
 import { lazy, Suspense, useEffect, useState } from "react"
 import { createRoot } from "react-dom/client"
-import { BriefcaseBusiness, Building2, CalendarDays, ChartNoAxesColumnIncreasing, Code2, RefreshCw, Search, Network, LayoutDashboard } from "lucide-react"
+import { BriefcaseBusiness, Building2, CalendarDays, ChartNoAxesColumnIncreasing, Code2, RefreshCw, Search, Network, FileText, MessagesSquare, LayoutDashboard } from "lucide-react"
 import { loadMarket } from "./api"
-import { Explorer } from "./Explorer"
+import { Explorer, SemanticSearch } from "./Explorer"
 import "./style.css"
 
 const PostingChart = lazy(() => import("./PostingChart"))
@@ -57,7 +59,8 @@ function Reports({ data }: { data: Market }) {
 }
 
 function Dashboard() {
-  const views = ["Market overview", "Job search", "Skill combinations"]
+  const views = ["Market overview", "Job search", "Skill combinations", "Resume match", "Career assistant"]
+  const [semantic, setSemantic] = useState(false)
   const [view, setView] = useState(0)
   const [page, setPage] = useState(1)
   const [unique, setUnique] = useState(false)
@@ -78,22 +81,26 @@ function Dashboard() {
     <header><div className="line wrap">
       <div className="brand"><ChartNoAxesColumnIncreasing/>JobIntel</div>
       <nav aria-label="Dashboard">{views.map((name,i) => {
-        const Icon = [LayoutDashboard, Search, Network][i]
-        return <button key={name} aria-current={view === i ? "page" : undefined} onClick={() => {if (view !== i) setPage(1); setView(i)}}><Icon size={17}/>{name}</button>})}</nav>
-      <button onClick={refresh}><RefreshCw size={15}/> Refresh</button>
+        const Icon = [LayoutDashboard, Search, Network, FileText, MessagesSquare][i]
+        return <button key={name} aria-current={view === i ? "page" : undefined} onClick={() => {if (view !== i) {setPage(1); setSemantic(false)}; setView(i)}}><Icon size={17}/>{name}</button>})}</nav>
+      {view < 3 && <button onClick={refresh}><RefreshCw size={15}/> Refresh</button>}
     </div></header>
     <main className="wrap">
       <div className="line intro"><h1>{views[view]}</h1>
-        <div className="switch">
+        {view < 3 && !semantic && <div className="switch">
           <button aria-pressed={!unique} onClick={() => {if (unique) setPage(1); setUnique(false)}}>All postings</button>
           <button aria-pressed={unique} onClick={() => {if (!unique) setPage(1); setUnique(true)}}>Deduplicated</button>
-        </div>
+        </div>}
       </div>
-      <p>Arbeitnow · {unique ? "One posting per matching content group" : "All collected postings, including older listings"}</p>
-      {view !== 0 ? <Explorer page={page} setPage={setPage} key={view} jobs={view === 1} unique={unique} revision={revision}/> : failed ? <section role="alert">Reports unavailable. Check the local API and database.
+      <p>Arbeitnow · {view >= 3 || semantic || unique ? "One posting per matching content group" : "All collected postings, including older listings"}</p>
+      {view === 1 && <div className="switch modes">
+        <button aria-pressed={!semantic} onClick={() => {setPage(1); setSemantic(false)}}>Keyword search</button>
+        <button aria-pressed={semantic} onClick={() => setSemantic(true)}>Semantic search</button>
+      </div>}
+      {view === 4 ? <Assistant/> : view === 3 ? <Resume/> : semantic ? <SemanticSearch revision={revision}/> : view !== 0 ? <Explorer page={page} setPage={setPage} key={view} jobs={view === 1} unique={unique} revision={revision}/> : failed ? <section role="alert">Reports unavailable. Check the local API and database.
         <button onClick={refresh}>Try again</button></section>
         : data ? <Reports data={data}/> : <section role="status">Loading market data…</section>}
-      <footer>Observed UTC posting dates only · Skill percentages use all postings in the selected mode. {view === 0 && "Bars compare job counts to the leading skill."}</footer>
+      {view < 3 && <footer>Observed UTC posting dates only · Skill percentages use all postings in the selected mode. {view === 0 && "Bars compare job counts to the leading skill."}</footer>}
     </main>
   </>
 }

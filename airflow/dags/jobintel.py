@@ -78,7 +78,7 @@ def run_dbt_build() -> None:
 
 with DAG(
     dag_id="jobintel_pipeline",
-    description="Fetch, load and verify Arbeitnow jobs, then build and test analytics with dbt.",
+    description="Fetch, load and verify Arbeitnow jobs, then build analytics and refresh semantic search.",
     start_date=pendulum.datetime(2026, 1, 1, tz=TIMEZONE),
     schedule=CronTriggerTimetable("0 9 * * *", timezone=TIMEZONE),
     doc_md="""
@@ -113,4 +113,10 @@ with DAG(
 
     dbt_build = PythonOperator(task_id="dbt_build", python_callable=run_dbt_build)
 
-    extract >> load >> process >> verify >> dbt_build
+    sync_embeddings = BashOperator(
+        task_id="sync_embeddings",
+        bash_command="/home/airflow/ai-venv/bin/python -m semantic.search --sync",
+        execution_timeout=timedelta(minutes=45),
+    )
+
+    extract >> load >> process >> verify >> dbt_build >> sync_embeddings
