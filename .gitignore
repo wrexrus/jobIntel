@@ -1,36 +1,55 @@
-# 
-AGENTS.md
-CHANGELOG.md
-intructions.md
-PROJECT.md
-TECHNOLOGIES.md
+# Local project notes and workspace instructions
+/AGENTS.md
+/CHANGELOG.md
+/intructions.md
+/PROJECT.md
+/TECHNOLOGIES.md
 
-# 
-.venv/
-__pycache__/
-*.pyc
+# Credentials and environment overrides
 .env
-.airflow.env
-.dbt.env
-.api.env
+.env.*
+*.env
+*.env.*
+!.env.example
+.jobintel-secrets/
+*.key
+*.pem
+*.p12
+*.pfx
+.pgpass
+pgpass.conf
+
+# Python environments and test caches
+.venv/
+.venv-ai/
+__pycache__/
+*.py[cod]
+.pytest_cache/
+.coverage
+htmlcov/
+
+# Generated dbt files
 dbt/target/
 dbt/logs/
 dbt/dbt_packages/
 dbt/.user.yml
-data/raw/
 
-# Application logs
+# Local data, indexes, backups and logs
+/data/
 logs/
+*.log
+*.dump
+*.bak
+*.sqlite*
+*.npz
 
-.pytest_cache/
+# Frontend dependencies, builds and test reports
 frontend/node_modules/
 frontend/dist/
 frontend/.env*
-
 frontend/test-results/
 frontend/playwright-report/
 
-.venv-ai/
-data/semantic/
-
-.jobintel-secrets/
+# OS metadata
+.DS_Store
+Thumbs.db

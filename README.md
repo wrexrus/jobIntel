@@ -2,7 +2,7 @@
 
 JobIntel turns [Arbeitnow](https://www.arbeitnow.com/blog/job-board-api) listings into a searchable job market dashboard. Explore hiring trends, compare employers and locations, and see which skills appear together.
 
-**Local deployment** · [Setup guide](#local-deployment) · [Run the dashboard](#run-the-dashboard-with-docker-compose) · [API reference](#api-reference) · [Tests](#tests)
+**Local deployment** · [Phase 8 retrospective](#phase-8-retrospective) · [Setup guide](#local-deployment) · [Run the dashboard](#run-the-dashboard-with-docker-compose) · [API reference](#api-reference) · [Tests](#tests)
 
 On December 29, 2026 the local dashboard showed **5,611 postings** from 1,750 companies, 5,476 distinct content groups and 76 recognized skills. PostgreSQL held 19,045 observations. Counts include older postings.
 
@@ -14,6 +14,21 @@ On December 29, 2026 the local dashboard showed **5,611 postings** from 1,750 co
 4. React sends filters through Nginx to FastAPI. FastAPI validates them, queries the views with a read-only account and returns JSON. React displays charts or one page of jobs.
 
 For example, the earlier December 27 snapshot contained 830 postings mentioning Python. Selecting **Deduplicated** reduced that to 819 matching content groups. The dashboard changes how it counts, leaving the stored postings and their history intact.
+
+## Phase 8 retrospective
+
+Airflow refreshes the local reports and search index at 09:00 IST when the host is running. React asks FastAPI for analytics and job matches. MiniLM handles matching locally. For career questions, FastAPI retrieves job evidence and sends the question and selected public fields to Groq Free. Resume PDFs stay local.
+
+| Interview question | What we learned |
+| --- | --- |
+| Why choose Groq over local Qwen? | GPT-OSS 20B answered five sample questions with the expected evidence. Qwen sometimes cited unrelated jobs or named the wrong employer. Five examples give limited evidence about general accuracy. |
+| What happens when Groq is unavailable? | The assistant reports the problem and keeps the question for a manual retry. The dashboard, search and resume tools remain usable. There is no paid fallback. |
+| How did you speed up search safely? | An initial join slowed a filtered query. Selecting IDs first and fetching previews only for that page cut local median default search time from 121 to 16 ms. All 11 benchmark response fingerprints matched. |
+| How did you detect stale data after downtime? | We checked the scheduled run, compared dashboard totals with PostgreSQL and matched every vector ID to a distinct job group. A healthy API alone cannot establish freshness. |
+
+### Remaining work
+
+The planned eight phases are complete for local use. To reproduce the deployment independently, test a fresh installation and rerun the eight isolated ingestion database tests. A live assistant smoke test is optional with a confirmed unbilled Groq account. Check the next scheduled run with the host awake. Public hosting is outside this local setup. Keep both dashboards on loopback.
 
 ## Phase 8 verification
 
