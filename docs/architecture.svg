@@ -1,0 +1,93 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1280 820" width="1280" height="820" role="img" aria-labelledby="title desc">
+<title id="title">JobIntel architecture</title>
+<desc id="desc">Six Airflow tasks load job history, validate processed records, build dbt views and publish local job vectors. FastAPI serves React through Nginx. Only career questions and selected public fields are sent to Groq.</desc>
+<defs>
+ <marker id="arrow" markerWidth="8" markerHeight="8" refX="7" refY="4" orient="auto"><path d="M0 0L8 4L0 8Z" fill="#536e90"/></marker>
+</defs>
+<rect width="1280" height="820" fill="#f4f7fb"/>
+<rect width="1280" height="94" fill="#112139"/>
+<path fill="#5edbc6" d="M38 46h10v19H38zM53 36h10v29H53zM68 26h10v39H68z"/>
+<g font-family="Segoe UI,Arial,sans-serif">
+<text x="96" y="58" font-size="32" fill="white" font-weight="700">JobIntel</text>
+<text x="258" y="56" font-size="23" fill="#ced9eb" font-weight="400">System architecture</text>
+<text x="983" y="55" font-size="15" fill="#d9e5f4" font-weight="500">Local deployment   /   Docker Compose</text>
+<text x="40" y="135" font-size="17" fill="#2656bd" font-weight="700">01</text>
+<text x="82" y="135" font-size="19" fill="#142d49" font-weight="650">Scheduled refresh</text>
+<text x="330" y="135" font-size="17" fill="#445b77" font-weight="400">Apache Airflow   /   09:00 IST   /   Separate PostgreSQL metadata database</text>
+<rect x="40" y="158" width="180" height="114" rx="12" fill="#ffffff" stroke="#ccd8e6"/>
+<text x="55" y="191" font-size="20" fill="#244fb0" font-weight="700">Extract</text>
+<text x="55" y="222" font-size="16" fill="#445b77" font-weight="400">Arbeitnow API</text>
+<text x="55" y="246" font-size="16" fill="#445b77" font-weight="400">Raw JSON pages</text>
+<path d="M220 215h23" stroke="#536e90" stroke-width="2.2" fill="none" marker-end="url(#arrow)"/>
+<rect x="244" y="158" width="180" height="114" rx="12" fill="#ffffff" stroke="#ccd8e6"/>
+<text x="259" y="191" font-size="20" fill="#244fb0" font-weight="700">Load</text>
+<text x="259" y="222" font-size="16" fill="#445b77" font-weight="400">Upsert jobs</text>
+<text x="259" y="246" font-size="16" fill="#445b77" font-weight="400">Record history</text>
+<path d="M424 215h23" stroke="#536e90" stroke-width="2.2" fill="none" marker-end="url(#arrow)"/>
+<rect x="448" y="158" width="180" height="114" rx="12" fill="#ffffff" stroke="#ccd8e6"/>
+<text x="463" y="191" font-size="20" fill="#244fb0" font-weight="700">Process</text>
+<text x="463" y="222" font-size="16" fill="#445b77" font-weight="400">Clean and group</text>
+<text x="463" y="246" font-size="16" fill="#445b77" font-weight="400">Extract skills</text>
+<path d="M628 215h23" stroke="#536e90" stroke-width="2.2" fill="none" marker-end="url(#arrow)"/>
+<rect x="652" y="158" width="180" height="114" rx="12" fill="#ffffff" stroke="#ccd8e6"/>
+<text x="667" y="191" font-size="20" fill="#244fb0" font-weight="700">Verify</text>
+<text x="667" y="222" font-size="16" fill="#445b77" font-weight="400">Check records</text>
+<text x="667" y="246" font-size="16" fill="#445b77" font-weight="400">Validate links</text>
+<path d="M832 215h23" stroke="#536e90" stroke-width="2.2" fill="none" marker-end="url(#arrow)"/>
+<rect x="856" y="158" width="180" height="114" rx="12" fill="#ffffff" stroke="#ccd8e6"/>
+<text x="871" y="191" font-size="20" fill="#244fb0" font-weight="700">Build reports</text>
+<text x="871" y="222" font-size="16" fill="#445b77" font-weight="400">dbt models</text>
+<text x="871" y="246" font-size="16" fill="#445b77" font-weight="400">Quality tests</text>
+<path d="M1036 215h23" stroke="#536e90" stroke-width="2.2" fill="none" marker-end="url(#arrow)"/>
+<rect x="1060" y="158" width="180" height="114" rx="12" fill="#ffffff" stroke="#ccd8e6"/>
+<text x="1075" y="191" font-size="20" fill="#244fb0" font-weight="700">Sync vectors</text>
+<text x="1075" y="222" font-size="16" fill="#445b77" font-weight="400">MiniLM</text>
+<text x="1075" y="246" font-size="16" fill="#445b77" font-weight="400">New or changed</text>
+<text x="40" y="327" font-size="17" fill="#2656bd" font-weight="700">02</text>
+<text x="82" y="327" font-size="19" fill="#142d49" font-weight="650">Local storage and reporting</text>
+<rect x="40" y="351" width="466" height="150" rx="12" fill="#e8f6f4" stroke="#b5ded9"/>
+<text x="58" y="387" font-size="21" fill="#08675f" font-weight="700">PostgreSQL 18</text>
+<text x="58" y="415" font-size="16" fill="#08675f" font-weight="600">ingestion  /  processed</text>
+<text x="58" y="454" font-size="17" fill="#445b77" font-weight="400">Latest jobs, observations and load history</text>
+<text x="58" y="479" font-size="17" fill="#445b77" font-weight="400">Cleaned jobs, skills and duplicate groups</text>
+<rect x="546" y="351" width="378" height="150" rx="12" fill="#e8f6f4" stroke="#b5ded9"/>
+<text x="564" y="387" font-size="21" fill="#08675f" font-weight="700">Analytics views</text>
+<text x="564" y="415" font-size="16" fill="#08675f" font-weight="600">dbt  /  PostgreSQL</text>
+<text x="564" y="454" font-size="17" fill="#445b77" font-weight="400">Six market reports and job search</text>
+<text x="564" y="479" font-size="17" fill="#445b77" font-weight="400">Read-only access for jobintel_api</text>
+<rect x="964" y="351" width="276" height="150" rx="12" fill="#e8f6f4" stroke="#b5ded9"/>
+<text x="982" y="387" font-size="21" fill="#08675f" font-weight="700">Local vector index</text>
+<text x="982" y="415" font-size="16" fill="#08675f" font-weight="600">Qdrant  /  NumPy</text>
+<text x="982" y="454" font-size="17" fill="#445b77" font-weight="400">One vector per group</text>
+<text x="982" y="479" font-size="17" fill="#445b77" font-weight="400">Snapshot for API readers</text>
+<path d="M334 272V298H468V350" stroke="#536e90" stroke-width="2.2" fill="none" marker-end="url(#arrow)"/>
+<path d="M538 272V300H488V350" stroke="#536e90" stroke-width="2.2" fill="none" marker-end="url(#arrow)"/>
+<path d="M946 272V303H887V350" stroke="#536e90" stroke-width="2.2" fill="none" marker-end="url(#arrow)"/>
+<path d="M1150 272V350" stroke="#536e90" stroke-width="2.2" fill="none" marker-end="url(#arrow)"/>
+<path d="M506 426H545" stroke="#536e90" stroke-width="2.2" fill="none" marker-end="url(#arrow)"/>
+<text x="40" y="564" font-size="17" fill="#2656bd" font-weight="700">03</text>
+<text x="82" y="564" font-size="19" fill="#142d49" font-weight="650">Interactive requests</text>
+<path d="M735 501V595" stroke="#536e90" stroke-width="2.2" fill="none" marker-end="url(#arrow)"/>
+<path d="M1094 501V546H815V595" stroke="#536e90" stroke-width="2.2" fill="none" marker-end="url(#arrow)"/>
+<rect x="40" y="596" width="329" height="142" rx="12" fill="#ffffff" stroke="#ccd8e6"/>
+<text x="58" y="631" font-size="22" fill="#172f4e" font-weight="700">React dashboard</text>
+<text x="58" y="661" font-size="17" fill="#445b77" font-weight="400">Nginx on localhost:8090</text>
+<text x="58" y="687" font-size="17" fill="#445b77" font-weight="400">Reports and job search</text>
+<text x="58" y="713" font-size="17" fill="#445b77" font-weight="400">Resume and career tools</text>
+<rect x="426" y="596" width="420" height="142" rx="12" fill="#ffffff" stroke="#ccd8e6"/>
+<text x="444" y="631" font-size="22" fill="#172f4e" font-weight="700">FastAPI</text>
+<text x="444" y="661" font-size="17" fill="#445b77" font-weight="400">Read reports and rank matching jobs</text>
+<text x="444" y="687" font-size="17" fill="#445b77" font-weight="400">Parse PDFs and compare skills locally</text>
+<text x="444" y="713" font-size="17" fill="#445b77" font-weight="400">Retrieve evidence for career questions</text>
+<rect x="914" y="596" width="326" height="142" rx="12" fill="#fff6e9" stroke="#ccd8e6"/>
+<text x="932" y="631" font-size="22" fill="#172f4e" font-weight="700">Groq Free</text>
+<text x="932" y="661" font-size="17" fill="#445b77" font-weight="400">Optional external model</text>
+<text x="932" y="687" font-size="17" fill="#445b77" font-weight="400">GPT-OSS 20B generates answers</text>
+<text x="932" y="713" font-size="17" fill="#445b77" font-weight="400">from selected job evidence</text>
+<path d="M369 653H425" stroke="#536e90" stroke-width="2.2" fill="none" marker-end="url(#arrow)"/>
+<path d="M426 682H370" stroke="#536e90" stroke-width="2.2" fill="none" marker-end="url(#arrow)"/>
+<path d="M846 653H913" stroke="#536e90" stroke-width="2.2" fill="none" marker-end="url(#arrow)"/>
+<path d="M914 682H847" stroke="#536e90" stroke-width="2.2" fill="none" marker-end="url(#arrow)"/>
+<text x="40" y="785" font-size="17" fill="#096e65" font-weight="700">Privacy</text>
+<text x="124" y="785" font-size="17" fill="#445b77" font-weight="400">Resume files stay local. Only the career question and public fields from up to four postings go to Groq.</text>
+</g></svg>

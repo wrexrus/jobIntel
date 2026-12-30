@@ -62,8 +62,9 @@ function Results({path, move}: {path: string; move: (page: number) => void}) {
   </>
 }
 
-export function Explorer({jobs, unique, revision, page, setPage}: {page: number; setPage: (page: number) => void; jobs: boolean; unique: boolean; revision: number}) {
-  const [filters, setFilters] = useState("")
+export function Explorer({jobs, unique, revision, page, setPage, initialSkill}: {initialSkill: string; page: number; setPage: (page: number) => void; jobs: boolean; unique: boolean; revision: number}) {
+  const [skill, setSkill] = useState(initialSkill)
+  const [filters, setFilters] = useState(() => initialSkill ? new URLSearchParams({skill: initialSkill}).toString() : "")
   const [invalid, setInvalid] = useState(false)
   const params = new URLSearchParams(filters)
   params.set("deduplicated", String(unique))
@@ -71,7 +72,7 @@ export function Explorer({jobs, unique, revision, page, setPage}: {page: number;
   const path = (jobs ? "/jobs?" : "/skill-combinations?") + params
   return <>
     <section className="filters">
-      <form onReset={() => {setInvalid(false); setFilters(""); setPage(1)}} onSubmit={event => {
+      <form onReset={() => {setSkill(""); setInvalid(false); setFilters(""); setPage(1)}} onSubmit={event => {
         event.preventDefault()
         const query = new URLSearchParams()
         new FormData(event.currentTarget).forEach((value,key) => {
@@ -93,7 +94,7 @@ export function Explorer({jobs, unique, revision, page, setPage}: {page: number;
           <label>Location<input name="location" maxLength={150} placeholder="Any location"/></label>
           <label>Remote status<select name="remote"><option value="">Any</option><option value="true">Remote</option><option value="false">Non-remote</option></select></label>
         </>}
-        <label>Exact skill<input name="skill" maxLength={jobs ? 150 : 100} placeholder="e.g. Python"/></label>
+        <label>Exact skill<input name="skill" value={skill} onChange={e => setSkill(e.target.value)} maxLength={jobs ? 150 : 100} placeholder="e.g. Python"/></label>
         {jobs ? <>
           <label>Posted from<input name="start_date" type="date"/></label>
           <label>Posted through<input name="end_date" type="date"/></label>

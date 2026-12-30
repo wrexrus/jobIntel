@@ -6,6 +6,12 @@ JobIntel turns [Arbeitnow](https://www.arbeitnow.com/blog/job-board-api) listing
 
 On December 29, 2026 the local dashboard showed **5,611 postings** from 1,750 companies, 5,476 distinct content groups and 76 recognized skills. PostgreSQL held 19,045 observations. Counts include older postings.
 
+## System architecture
+
+[![JobIntel architecture showing Airflow, PostgreSQL, dbt, MiniLM, Qdrant, FastAPI, React and optional Groq generation](docs/architecture.svg)](docs/architecture.svg)
+
+The top row runs on a schedule. The dashboard reads the latest published data on demand. Choosing 7D or 30D narrows the daily postings chart relative to the latest observed date. Select a top skill to open matching jobs in the current counting mode.
+
 ## How a posting reaches the dashboard
 
 1. Once enabled, Airflow runs at 9 AM IST. Python saves raw pages, updates each job and records each observation in PostgreSQL. Fresh installations start paused.
@@ -511,7 +517,7 @@ try { .\.venv\Scripts\python.exe -m pytest -s -q } finally { Remove-Item Env:JOB
 
 ### Dashboard checks
 
-With Node.js and Edge installed, run these from the repository root. The first suite uses sample responses and checks the three reporting and search screens and the assistant at five widths from 320 to 1440 pixels. A separate Vite preview on port 5174 avoids conflicts with the development server.
+With Node.js and Edge installed, run these from the repository root. The first suite uses sample responses and checks all five views at five widths from 320 to 1440 pixels. A separate Vite preview on port 5174 avoids conflicts with the development server.
 
 ```powershell
 npm.cmd --prefix frontend ci

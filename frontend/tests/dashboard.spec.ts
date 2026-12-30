@@ -3,7 +3,7 @@ import { expect, test, type Page } from "@playwright/test"
 const reports = {
   overview: {total_jobs: 21, total_companies: 3, total_skills: 2,
     deduplicated_jobs: 19, deduplicated_companies: 3, deduplicated_skills: 2},
-  trends: [{posted_date:"2026-12-01", jobs:12},{posted_date:"2026-12-02", jobs:9}],
+  trends: [{posted_date:"2026-12-01", jobs:12},{posted_date:"2026-12-12", jobs:9}],
   skills: [{skill_name:"Python",jobs:10,demand_pct:47.62}],
   companies: [{company_name:"International Software Engineering Services",jobs:5}],
   locations: [{location:"Berlin",jobs:5}],
@@ -33,7 +33,7 @@ const click = (page: Page, name: string) => page.getByRole("button",{name,exact:
 for (const width of [320,390,768,1024,1440]) {
   test("dashboard fits " + width + "px", async ({page}) => {
     await page.setViewportSize({width,height:850})
-    for (const [name,selector] of [["Market overview",".recharts-surface"],["Job search","article"],["Skill combinations",".pair"],["Career assistant","textarea"]]) {
+    for (const [name,selector] of [["Market overview",".recharts-surface"],["Job search","article"],["Skill combinations",".pair"],["Resume match",".resume"],["Career assistant","textarea"]]) {
       await click(page,name)
       await expect(page.locator(selector).first()).toBeVisible()
       expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(width)
@@ -130,3 +130,28 @@ for (const status of [429,503]) {
     await expect(page.getByRole("alert")).toHaveCount(0)
   })
 }
+
+test("top skill opens filtered jobs and resets cleanly", async ({page}) => {
+  await click(page,"Deduplicated")
+  await expect(page.locator(".cards strong").first()).toHaveText("19")
+  const pending = page.waitForRequest(r => r.url().includes("/jobs?"))
+  await page.getByRole("button",{name:/View jobs for Python/}).click()
+  const params = new URL((await pending).url()).searchParams
+  expect(params.get("skill")).toBe("Python")
+  expect(params.get("deduplicated")).toBe("true")
+  expect(params.get("page")).toBe("1")
+  await expect(page.getByLabel("Exact skill")).toHaveValue("Python")
+  await click(page,"Clear")
+  await expect(page.getByLabel("Exact skill")).toHaveValue("")
+})
+
+test("chart range changes the peak without filtering overview totals", async ({page}) => {
+  await expect(page.locator(".peak b")).toHaveText("12")
+  await click(page, "7D")
+  await expect(page.locator(".peak b")).toHaveText("9")
+  await expect(page.locator(".cards strong").first()).toHaveText("21")
+  await click(page, "30D")
+  await expect(page.locator(".peak b")).toHaveText("12")
+  await click(page, "All")
+  await expect(page.locator(".peak b")).toHaveText("12")
+})
