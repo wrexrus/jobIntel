@@ -1,10 +1,28 @@
 # JobIntel
 
-JobIntel turns [Arbeitnow](https://www.arbeitnow.com/blog/job-board-api) listings into a searchable job market dashboard. Explore hiring trends, compare employers and locations, and see which skills appear together.
+JobIntel tracks hiring trends across [Arbeitnow](https://www.arbeitnow.com/blog/job-board-api) listings. Explore which skills employers mention together, search by the work you want to do, or compare a resume with similar roles.
 
-**Local deployment** · [Phase 8 retrospective](#phase-8-retrospective) · [Setup guide](#local-deployment) · [Run the dashboard](#run-the-dashboard-with-docker-compose) · [API reference](#api-reference) · [Tests](#tests)
+[Run locally](#local-deployment) | [Architecture](#system-architecture) | [Resume example](#from-a-resume-to-a-learning-plan) | [API reference](#api-reference) | [Tests](#tests)
 
-On December 29, 2026 the local dashboard showed **5,611 postings** from 1,750 companies, 5,476 distinct content groups and 76 recognized skills. PostgreSQL held 19,045 observations. Counts include older postings.
+[![Market overview with daily postings, leading skills, employers and locations](docs/market-overview.png)](docs/market-overview.png)
+
+**What the dashboard shows.** In the December 29, 2026 snapshot, Python appeared in **962 of 5,611 postings (17.14%)** from a dataset spanning 1,750 companies. Click Python to browse those jobs. Switch to **Deduplicated** to count one posting per matching content group. Across all skills, the snapshot contained 5,476 groups. Older listings remain in the sample and may have closed.
+
+## Engineering highlights
+
+| Challenge | Implementation | Result |
+| --- | --- | --- |
+| Track changing listings | [Python loader](database/load.py) updates the current record and saves each observation separately. | 19,045 observations across 5,611 postings in the snapshot. |
+| Speed up filtering | [PostgreSQL search](backend/routes/jobs.py) selects the page of IDs before loading job previews. | Local median default search fell from 121 ms to 16 ms. All 11 benchmark response fingerprints matched. |
+| Refresh search without blocking readers | [Airflow](airflow/dags/jobintel.py) runs six tasks. [MiniLM and Qdrant](semantic/search.py) update changed inputs and publish a snapshot for FastAPI. | All 5,476 vector IDs matched the distinct job groups in PostgreSQL. |
+
+## From a resume to a learning plan
+
+This example uses a synthetic PDF listing Python, SQL, Airflow, Spark and AWS. Six of the ten matching jobs mentioned Databricks. The dashboard links to the six postings and suggests a practice task. A missing term can also mean the resume uses different wording.
+
+[![Resume analysis showing detected skills, practice suggestions and links to supporting jobs](docs/skill-gaps.png)](docs/skill-gaps.png)
+
+**Privacy.** Resume matching runs locally. The optional career assistant sends your question and selected public job fields to Groq. You can use the dashboard, semantic search and resume tools without a Groq key.
 
 ## System architecture
 
@@ -18,43 +36,6 @@ The top row runs on a schedule. The dashboard reads the latest published data on
 2. Python cleans and groups postings, extracts skills and checks data integrity. dbt builds and tests six reporting views and one job search view.
 3. After dbt succeeds, Airflow syncs one representative per job group to local Qdrant. It publishes a validated vector snapshot for the API.
 4. React sends filters through Nginx to FastAPI. FastAPI validates them, queries the views with a read-only account and returns JSON. React displays charts or one page of jobs.
-
-For example, the earlier December 27 snapshot contained 830 postings mentioning Python. Selecting **Deduplicated** reduced that to 819 matching content groups. The dashboard changes how it counts, leaving the stored postings and their history intact.
-
-## Phase 8 retrospective
-
-Airflow refreshes the local reports and search index at 09:00 IST when the host is running. React asks FastAPI for analytics and job matches. MiniLM handles matching locally. For career questions, FastAPI retrieves job evidence and sends the question and selected public fields to Groq Free. Resume PDFs stay local.
-
-| Interview question | What we learned |
-| --- | --- |
-| Why choose Groq over local Qwen? | GPT-OSS 20B answered five sample questions with the expected evidence. Qwen sometimes cited unrelated jobs or named the wrong employer. Five examples give limited evidence about general accuracy. |
-| What happens when Groq is unavailable? | The assistant reports the problem and keeps the question for a manual retry. The dashboard, search and resume tools remain usable. There is no paid fallback. |
-| How did you speed up search safely? | An initial join slowed a filtered query. Selecting IDs first and fetching previews only for that page cut local median default search time from 121 to 16 ms. All 11 benchmark response fingerprints matched. |
-| How did you detect stale data after downtime? | We checked the scheduled run, compared dashboard totals with PostgreSQL and matched every vector ID to a distinct job group. A healthy API alone cannot establish freshness. |
-
-### Remaining work
-
-The planned eight phases are complete for local use. To reproduce the deployment independently, test a fresh installation and rerun the eight isolated ingestion database tests. A live assistant smoke test is optional with a confirmed unbilled Groq account. Check the next scheduled run with the host awake. Public hosting is outside this local setup. Keep both dashboards on loopback.
-
-## Phase 8 verification
-
-The December 29 scheduled run started late after Airflow restarted. All six tasks succeeded on their first attempt. The published snapshot contained one finite 384-dimensional vector for each of the 5,476 PostgreSQL group representatives. Dashboard counts matched PostgreSQL.
-
-Local checks passed for 80 dbt tests, 360 offline Python tests, nine read-only API integration tests, eight semantic checks and 13 browser tests. The live dashboard test covered search, a synthetic PDF and skill suggestions. Assistant checks used simulated provider responses and the live local salary guard. This verification used the existing installation and skipped external generation and the eight isolated ingestion database tests.
-
-## Phase 7 retrospective
-
-JobIntel now supports semantic search, resume matching, skill gap analysis and a career assistant. Each feature uses the same job data in a different way.
-
-| Interview question | Design decision and lesson |
-| --- | --- |
-| Why combine keywords with embeddings? | Similarity retrieved unrelated roles for a network security query. Title and skill matches improved the ranking. Limiting the title boost kept longer titles from dominating. |
-| How do incremental updates work? | Compare a hash of the standardized title and first 90 cleaned words for each indexed job ID. Embed only new or changed inputs. Update employer metadata separately and remove stale IDs. |
-| Why export vectors from Qdrant? | Local Qdrant permits one process at a time. A validated NumPy snapshot lets FastAPI keep reading while Airflow updates the index. Each search still scans the snapshot. |
-| What does a skill gap mean? | A matched posting mentions a skill the parser did not find in the PDF. The applicant may already know it. Scanned PDFs need OCR. |
-| How does retrieval-augmented generation (RAG) reduce errors? | FastAPI retrieves job previews before the language model writes the answer. Source checks reject unknown references. A valid citation can still accompany a mistaken claim. |
-
-During Phase 7 verification, the scheduled run embedded 351 new and two changed groups, removed 18 stale IDs and published 5,068 vectors. The next run generated zero new vectors. All six Airflow tasks succeeded in both runs. The live browser test checked four cited records against the job search API. These checks establish correct data flow. Broader relevance evaluation remains open.
 
 ## Local deployment
 
@@ -135,15 +116,6 @@ Follow the [local index setup](semantic/README.md) before starting the Docker da
 `GET /api/v1/jobs/semantic` accepts `q` (1–300 characters, nonblank) and `limit` (1–50, default 10). It returns one ranked page. The count describes the returned results. FastAPI scores the exported MiniLM vectors and boosts overlapping title and skill terms from the read-only job view. Only indexed representatives still present in the view qualify. Keyword filters and pagination stay in the original search mode.
 
 Airflow refreshes the index after a successful dbt build. For manual processing outside Airflow, rerun `--sync`. The live Docker browser test requires this snapshot. Use generic search phrases because URLs can appear in server logs.
-
-## Phase 6 retrospective
-
-| Design question | What we learned |
-| --- | --- |
-| Why use FastAPI when dbt already computes the reports? | dbt defines the metrics. FastAPI validates browser requests, applies filters and keeps database credentials on the server. |
-| Can the service respond while reports are unavailable? | Yes. The health check tests the process. Readiness also checks database access to all seven views. Compose waits for readiness. |
-| What keeps search results predictable? | Job ID breaks sort ties. A new filter resets the page. Concurrent refreshes can still move results between pages. |
-| Why did a browser hide a server error? | The fallback error handler needed the correct CORS headers. Tests now cover allowed and denied origins, including failures. Docker serves the UI and API through one origin. |
 
 ## Quick start
 
@@ -554,3 +526,47 @@ docker compose logs --tail 20 -f api
 The quality command validates Compose, runs offline pytest and semantic checks, builds React and runs Playwright. The optional `--live` flag also checks readiness, a sample job and [local metrics](http://127.0.0.1:8090/api/v1/metrics). It exits on failure. The benchmark prints median milliseconds and a JSON fingerprint for each request after two warmups and seven measurements. Compare runs on the same data outside refreshes. Neither command calls Groq.
 
 Metrics reset on worker restart. Status counts cover the worker lifetime. P95 covers the latest 100 requests per route. Keep metrics local. Request events contain UTC time, route template, status and elapsed milliseconds. Compose rotates API and web logs at 5 MB with up to three files each.
+
+## Phase 8 retrospective
+
+Airflow refreshes the local reports and search index at 09:00 IST when the host is running. React asks FastAPI for analytics and job matches. MiniLM handles matching locally. For career questions, FastAPI retrieves job evidence and sends the question and selected public fields to Groq Free. Resume PDFs stay local.
+
+| Interview question | What we learned |
+| --- | --- |
+| Why choose Groq over local Qwen? | GPT-OSS 20B answered five sample questions with the expected evidence. Qwen sometimes cited unrelated jobs or named the wrong employer. Five examples give limited evidence about general accuracy. |
+| What happens when Groq is unavailable? | The assistant reports the problem and keeps the question for a manual retry. The dashboard, search and resume tools remain usable. There is no paid fallback. |
+| How did you speed up search safely? | An initial join slowed a filtered query. Selecting IDs first and fetching previews only for that page cut local median default search time from 121 to 16 ms. All 11 benchmark response fingerprints matched. |
+| How did you detect stale data after downtime? | We checked the scheduled run, compared dashboard totals with PostgreSQL and matched every vector ID to a distinct job group. A healthy API alone cannot establish freshness. |
+
+### Phase 8 follow-up
+
+The planned eight phases are complete for local use. Fresh installation and the eight isolated ingestion database tests were outside the final deployment check. A live assistant smoke test is optional with a confirmed unbilled Groq account. Check the next scheduled run with the host awake. Public hosting is outside this local setup. Keep both dashboards on loopback.
+
+## Phase 8 verification
+
+The December 29 scheduled run started late after Airflow restarted. All six tasks succeeded on their first attempt. The published snapshot contained one finite 384-dimensional vector for each of the 5,476 PostgreSQL group representatives. Dashboard counts matched PostgreSQL.
+
+Local checks passed for 80 dbt tests, 360 offline Python tests, nine read-only API integration tests, eight semantic checks and 13 browser tests. The live dashboard test covered search, a synthetic PDF and skill suggestions. Assistant checks used simulated provider responses and the live local salary guard. This verification used the existing installation and skipped external generation and the eight isolated ingestion database tests.
+
+## Phase 7 retrospective
+
+JobIntel now supports semantic search, resume matching, skill gap analysis and a career assistant. Each feature uses the same job data in a different way.
+
+| Interview question | Design decision and lesson |
+| --- | --- |
+| Why combine keywords with embeddings? | Similarity retrieved unrelated roles for a network security query. Title and skill matches improved the ranking. Limiting the title boost kept longer titles from dominating. |
+| How do incremental updates work? | Compare a hash of the standardized title and first 90 cleaned words for each indexed job ID. Embed only new or changed inputs. Update employer metadata separately and remove stale IDs. |
+| Why export vectors from Qdrant? | Local Qdrant permits one process at a time. A validated NumPy snapshot lets FastAPI keep reading while Airflow updates the index. Each search still scans the snapshot. |
+| What does a skill gap mean? | A matched posting mentions a skill the parser did not find in the PDF. The applicant may already know it. Scanned PDFs need OCR. |
+| How does retrieval-augmented generation (RAG) reduce errors? | FastAPI retrieves job previews before the language model writes the answer. Source checks reject unknown references. A valid citation can still accompany a mistaken claim. |
+
+During Phase 7 verification, the scheduled run embedded 351 new and two changed groups, removed 18 stale IDs and published 5,068 vectors. The next run generated zero new vectors. All six Airflow tasks succeeded in both runs. The live browser test checked four cited records against the job search API. These checks establish correct data flow. Broader relevance evaluation remains open.
+
+## Phase 6 retrospective
+
+| Design question | What we learned |
+| --- | --- |
+| Why use FastAPI when dbt already computes the reports? | dbt defines the metrics. FastAPI validates browser requests, applies filters and keeps database credentials on the server. |
+| Can the service respond while reports are unavailable? | Yes. The health check tests the process. Readiness also checks database access to all seven views. Compose waits for readiness. |
+| What keeps search results predictable? | Job ID breaks sort ties. A new filter resets the page. Concurrent refreshes can still move results between pages. |
+| Why did a browser hide a server error? | The fallback error handler needed the correct CORS headers. Tests now cover allowed and denied origins, including failures. Docker serves the UI and API through one origin. |
